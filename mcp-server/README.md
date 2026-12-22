@@ -5,7 +5,7 @@ JSONから動画を生成するstdio MCPサーバです。Node.js、Remotion、C
 - `Dockerfile`：`runtime`（MCP・CLI）と`test`のイメージを構築。ビルドコンテキストはプラグインルート（`schemas/`と`examples/`を同梱するため）。
 - `compose.yml`：VOICEVOX Engineと共通ネットワーク`json-video-studio`を起動。
 - `src/`：実装（`mcp/`・`cli/`・`core/`・`render/`）。`tests/`はvitest。
-- `../.mcp.json`：Claude Codeが`json-video-studio`イメージからMCPを起動する設定。
+- `../.mcp.json`：Claude Codeが`json-video-studio`イメージからMCPを起動する設定。Codexは`../scripts/mcp.sh`で同じMCPを起動する。
 
 通常の導入は[プラグインREADME](../README.md#セットアップ)のセットアップを使います。手動で行う場合はプラグインルートで実行します。
 
@@ -22,7 +22,7 @@ docker run --rm --network json-video-studio -v "$PWD:/workspace" json-video-stud
 docker run --rm --network json-video-studio -v "$PWD:/workspace" json-video-studio review-frames videos/demo/dist/<project-id>/<lock-hash>
 ```
 
-MCPは作業プロジェクトを`/workspace`、プラグインデータ（VOICEVOX音声キャッシュ）を`/data`へマウントします。ホストへポートを公開しないため、セッションごとに1コンテナを並行起動できます。ジョブの状態はコンテナ内だけに保持し、Claude Codeの終了（標準入力の切断）でコンテナも終了します。VOICEVOXはホストの`127.0.0.1:50021`、コンテナ間では`http://voicevox:50021`です。イメージ変更後はClaude Codeを再起動してください。
+MCPは作業プロジェクトを`/workspace`、プラグインデータ（VOICEVOX音声キャッシュ）を`/data`へマウントします。ホストへポートを公開しないため、セッションごとに1コンテナを並行起動できます。ジョブの状態はコンテナ内だけに保持し、Claude Code・Codexの終了（標準入力の切断）でコンテナも終了します。VOICEVOXはホストの`127.0.0.1:50021`、コンテナ間では`http://voicevox:50021`です。イメージ変更後はClaude Code・Codexを再起動してください。
 
 ## テスト
 

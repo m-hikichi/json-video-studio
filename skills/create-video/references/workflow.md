@@ -31,7 +31,7 @@
 
 ## path契約
 
-- ツールの入力pathと`job_status.result`内のすべてのpathは`${CLAUDE_PROJECT_DIR}`を基準にしたworkspace相対POSIX pathである。Claude Codeからそのまま参照でき、Docker内の`/workspace/...`という絶対pathは返らない。
+- ツールの入力pathと`job_status.result`内のすべてのpathは作業プロジェクト（Claude Codeは`${CLAUDE_PROJECT_DIR}`、CodexはCodexを起動したディレクトリ）を基準にしたworkspace相対POSIX pathである。ホストからそのまま参照でき、Docker内の`/workspace/...`という絶対pathは返らない。
 - `video-project.json`がサブディレクトリにある場合、`.json-video-work/`と既定の`dist/`はそのJSON所在ディレクトリを基準にする。たとえばprojectが`videos/demo/video-project.json`ならlockは`videos/demo/.json-video-work/<project-id>/project.lock.json`、既定の動画は`videos/demo/dist/<project-id>/<lock-hash>/video.mp4`である。
 - workspace外の絶対pathを成果物resultへ含めようとしたjobは、container pathを公開せずpolicy errorで失敗する。
 
@@ -81,7 +81,7 @@
 ## 再現性
 
 - VOICEVOXへ接続できるのは`resolve`（音声合成と、字幕cueの重みを得る`audio_query`）、`speakers_list`、`speech_synthesize`、`doctor`だけである。Remotion componentとmetadata計算からネットワークへアクセスしない。
-- 同じテキスト、speaker UUID、style ID、速度、音量、pitch、intonation、VOICEVOX Engine versionなら`${CLAUDE_PLUGIN_DATA}/cache/voicevox/`のcontent-addressed cacheをproject間で再利用する。
+- 同じテキスト、speaker UUID、style ID、速度、音量、pitch、intonation、VOICEVOX Engine versionならデータ領域（Claude Codeは`${CLAUDE_PLUGIN_DATA}`、Codexは`~/.json-video-studio`）の`cache/voicevox/`のcontent-addressed cacheをproject間で再利用する。
 - current reviewは`.json-video-work/<project-id>/review.json`、各判定の不変な履歴は`reviews/<lock-hash>-<iteration>.json`へ保存する。
 - renderは`--frozen-lock`で、hash不一致や欠落素材を検出したら失敗する。
 - render後は固定済み`project.lock.json`も成果物へ原子的に同梱する。`artifact-manifest.json`はlockを含む成果物の相対path、size、SHA-256を固定し、`output_inspect`は同梱lockのSchema・自己ハッシュ・project digest・`totalFrames / fps`、manifestの欠落・余分・改変を検出する。

@@ -1,0 +1,5 @@
+{
+  "name": "json-video-studio",
+  "version": "0.2.0",
+  "description": "JSONからVOICEVOX音声・字幕付きのRemotion動画をDockerで生成"
+}

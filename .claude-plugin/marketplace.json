@@ -1,0 +1,13 @@
+{
+  "name": "json-video-studio",
+  "owner": {
+    "name": "m-hikichi"
+  },
+  "plugins": [
+    {
+      "name": "json-video-studio",
+      "source": "./",
+      "description": "JSONからVOICEVOX音声、字幕、storyboard、サムネイル、Remotion動画をローカル生成するプラグイン"
+    }
+  ]
+}

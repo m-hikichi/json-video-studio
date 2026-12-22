@@ -36,6 +36,7 @@ description: 日本語の企画、台詞、ローカル素材からvideo-project
 - 利用者が権利を説明できない素材は`rights.status: unknown`にする。`allowUnknownRights: false`のまま本番レンダーを迂回しない。
 - 既存の出力を上書きしない。変更時は新しいlock hashの出力先を使う。
 - 長時間処理は`*_start`のjob IDを保存し、`job_status`で追跡する。キャンセルは利用者が求めたときだけ`job_cancel`する。
+- `agents/`・`schemas/`はプラグインルート（このファイルの2つ上のディレクトリ）基準で読む。
 - MCPのpathはworkspace相対POSIX path、作業領域はproject JSON所在ディレクトリ基準とする。詳細は`references/workflow.md`のpath契約を参照。
 - 本番renderの前に必ずstoryboardをレビューする。
 - ユーザーの事実関係や引用を勝手に補わない。調査・事実確認機能はない。題材がコードや仕様書として手元にある場合は、それを読んで確かめる。
@@ -149,7 +150,7 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 
 0. 音声がある場合、`agents/narration-reviewer.md`に従う別agentへproject、lock、音声WAVを渡し、`narration-review.json`を作成する。誤読は辞書/`speechText`を修正→再resolve→再確認する。かな照合と実際の聴取を区別し、聴いていなければ`listeningPerformed: false`とする。
 1. `storyboard_start`を実行する。結果の`layoutMetrics`（カード下の空白率の実測）、`warnings`、`lint`を控える。空白率が0.3を超えるページは、拡大・中央寄せ・図への置き換え・統合のいずれかで直してから次へ進む。
-2. Claude CodeのAgentツールで`subagent_type: video-reviewer`を指定し、次を渡す。
+2. Claude CodeではAgentツールで`subagent_type: video-reviewer`を指定する。Codexでは親の会話履歴を継承しない新規サブエージェントへ`agents/video-reviewer.md`の本文を渡す（`script-reviewer`・`narration-reviewer`も同様）。独立したagentを起動できない場合は自己採点で代替せず、利用者へ伝える。次を渡す。
    - `video-project.json`、current `project.lock.json`、`request.json`（brief・scenePlan・userDirectives・lintDecisions）
    - storyboard/contact sheetのパス、`layoutMetrics`と`lint`の結果
    - 題材の原典（コード・仕様書・規程）があればそのパス
