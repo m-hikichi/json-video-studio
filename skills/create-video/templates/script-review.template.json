@@ -1,29 +1,42 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "2.0.0",
   "projectId": "example-video",
   "iteration": 1,
   "status": "fail",
   "reviewedAt": "2026-01-01T00:00:00.000Z",
+  "coldRead": {
+    "afterWatching": "見終わって言えること（2文まで）。言えなければ「言えない」",
+    "firstTenSeconds": "最初の10秒で分かったこと",
+    "unknownTerms": [{"page": "page-id", "term": "説明なしに出た語"}],
+    "dropOff": {"page": "page-id", "reason": "見るのをやめたくなる理由"}
+  },
   "checks": {
     "briefComplete": true,
-    "reasonToWatchEarly": false,
-    "termsIntroducedWhenNeeded": true,
-    "explainsWhyAndHow": true,
-    "scopeFocused": true,
+    "coldReadMatchesBrief": false,
+    "valueBeforeInternals": true,
+    "hookInFirstTenSeconds": true,
+    "concreteBeforeAbstract": true,
+    "oneMessagePerScene": true,
+    "termBudgetKept": true,
+    "timeMatchesImportance": true,
+    "effortIsClear": true,
+    "endsWithTakeaway": true,
+    "spokenJapanese": true,
+    "screenAndSpeechAgree": true,
     "claimsAccurate": true,
     "formFitsMeaning": true,
-    "screenTextNotDuplicated": true
+    "screenChangesOften": true
   },
   "notApplicableReasons": {},
   "issues": [
     {
       "severity": "error",
-      "check": "reasonToWatchEarly",
+      "check": "coldReadMatchesBrief",
       "page": "scenePlanのpage、または台詞の位置",
       "problem": "何が問題か",
       "impact": "視聴者にとって何が困るか",
       "evidence": "台詞やscenePlanの引用、原典の該当箇所",
-      "fix": "scenePlanや台詞をどう変えるか"
+      "fix": "変更後の見出し・台詞・見せる実物"
     }
   ],
   "previousIssues": [],

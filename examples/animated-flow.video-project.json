@@ -212,9 +212,6 @@
       "JSONから動画へ",
       "読みと動きで伝える"
     ],
-    "speakerIds": [
-      "narrator"
-    ],
     "layout": "center"
   },
   "outputs": {

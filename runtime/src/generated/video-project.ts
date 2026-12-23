@@ -25,7 +25,6 @@ export type Scene = {
    * Explicit synthesis text; overrides the project pronunciation dictionary without changing displayed text or subtitles.
    */
   speechText?: string;
-  emotion?: Identifier;
   audioAssetId?: Identifier;
   sfxAssetId?: Identifier;
   durationMs?: number;
@@ -47,7 +46,8 @@ export type SceneVisual =
   | SlideVisual
   | DiagramVisual
   | NestVisual
-  | TimelineVisual;
+  | TimelineVisual
+  | BoardVisual;
 export type MetricVisual = {
   type: 'metric';
   variant: 'number' | 'bar' | 'line';
@@ -185,6 +185,13 @@ export type SlideBlock =
        * @maxItems 24
        */
       highlightLines?: number[];
+    }
+  | {
+      kind: 'image';
+      span?: BlockSpan;
+      heading?: string;
+      assetId: Identifier;
+      caption?: string;
     };
 /**
  * Width in a 12-column grid.
@@ -202,6 +209,148 @@ export type EmphasisTerms = string[];
  * @maxItems 8
  */
 export type HighlightIndexes = number[];
+export type BoardElement =
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'text';
+      text: string;
+      size?: 'small' | 'normal' | 'large' | 'huge';
+      tone?: 'ink' | 'accent' | 'main' | 'sub' | 'good' | 'bad';
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'icon';
+      icon: BoardIcon;
+      label?: string;
+      detail?: string;
+      tone?: 'ink' | 'accent' | 'main' | 'sub' | 'good' | 'bad';
+      size?: 'normal' | 'large';
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'card';
+      title: string;
+      icon?: BoardIcon;
+      detail?: string;
+      /**
+       * @minItems 1
+       * @maxItems 4
+       */
+      lines?: string[];
+      tone?: 'ink' | 'accent' | 'main' | 'sub' | 'good' | 'bad';
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'arrow';
+      label?: string;
+      direction?: 'right' | 'left' | 'both' | 'down';
+      tone?: 'ink' | 'accent' | 'main' | 'sub' | 'good' | 'bad';
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'list';
+      mark?: 'check' | 'cross' | 'number' | 'dot';
+      /**
+       * @minItems 1
+       * @maxItems 6
+       */
+      items: {
+        text: string;
+        /**
+         * The element appears when the scene's show reaches this number (default 0: visible from the start).
+         */
+        step?: number;
+      }[];
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'bars';
+      /**
+       * @minItems 1
+       * @maxItems 5
+       */
+      items: {
+        label: string;
+        value: number;
+        text: string;
+        tone?: 'ink' | 'accent' | 'main' | 'sub' | 'good' | 'bad';
+        /**
+         * The element appears when the scene's show reaches this number (default 0: visible from the start).
+         */
+        step?: number;
+      }[];
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'code';
+      code: string;
+      label?: string;
+    }
+  | {
+      id?: Identifier;
+      /**
+       * The element appears when the scene's show reaches this number (default 0: visible from the start).
+       */
+      step?: number;
+      kind: 'image';
+      assetId: Identifier;
+      caption?: string;
+      /**
+       * Set false for a drawing on the board's own colour, so it sits on the board without an outline (default true).
+       */
+      frame?: boolean;
+    };
+export type BoardIcon =
+  | 'person'
+  | 'robot'
+  | 'chat'
+  | 'file'
+  | 'folder'
+  | 'laptop'
+  | 'box'
+  | 'video'
+  | 'voice'
+  | 'eye'
+  | 'check'
+  | 'cross'
+  | 'gear'
+  | 'image'
+  | 'clock'
+  | 'coin'
+  | 'search'
+  | 'repeat'
+  | 'warning'
+  | 'key'
+  | 'list'
+  | 'plug';
 export type Scene1 =
   | {
       audioAssetId: Identifier;
@@ -284,10 +433,10 @@ export interface SubtitleStyle {
   split?: 'auto' | 'none';
 }
 /**
- * Slide-deck frame: gradient background, white content card, footer with logo, footer text and page number, chapter chips and progress line at the bottom, and a cover layout for title/outro visuals. Colors come from palette (brand-neutral defaults).
+ * Slide-deck frame: gradient background, white content card, footer with logo, footer text and page number, chapter chips and progress line at the bottom, and a cover layout for title/outro visuals. Colors come from palette (brand-neutral defaults). style board: a cream board over a blurred backdrop, outlined subtitles and numbered section cards; use with board/title/outro visuals.
  */
 export interface Frame {
-  style: 'deck';
+  style: 'deck' | 'board';
   /**
    * Frame colors. Omitted keys fall back to neutral defaults.
    */
@@ -309,10 +458,14 @@ export interface Frame {
    * Bottom chrome of the deck frame. full (default) = logo/footer text, chapter chips and page number; progress = only the thin progress line, and the content card and subtitle get the freed space; none = no chrome.
    */
   footer?: 'full' | 'progress' | 'none';
+  /**
+   * board only. sides: the speakers' characters stand at the lower left (first speaker) and lower right (second speaker) and the board shrinks to make room. none (default): no characters.
+   */
+  characters?: 'none' | 'sides';
 }
 export interface Asset {
   id: Identifier;
-  type: 'image' | 'video' | 'audio' | 'font' | 'avatar';
+  type: 'image' | 'video' | 'audio' | 'font';
   path: LocalPath;
   rights: Rights;
 }
@@ -320,9 +473,18 @@ export interface Speaker {
   id: Identifier;
   displayName: string;
   voice?: VoicevoxVoice;
-  avatar?: Avatar;
   volume?: number;
   speed?: number;
+  /**
+   * Picture of this speaker, drawn when theme.frame.characters is sides. Any image works; a transparent background looks best.
+   */
+  character?: {
+    assetId: Identifier;
+    /**
+     * Same picture with the mouth open; alternated while the speaker talks.
+     */
+    speakingAssetId?: string;
+  };
 }
 export interface VoicevoxVoice {
   provider: 'voicevox';
@@ -332,13 +494,6 @@ export interface VoicevoxVoice {
   volumeScale?: number;
   pitchScale?: number;
   intonationScale?: number;
-}
-export interface Avatar {
-  defaultAssetId?: Identifier;
-  mouthOpenAssetId?: Identifier;
-  expressions?: {
-    [k: string]: Identifier;
-  };
 }
 export interface Section {
   id: Identifier;
@@ -355,6 +510,10 @@ export interface TitleVisual {
   type: 'title';
   title: string;
   subtitle?: string;
+  /**
+   * Section number shown on a section card.
+   */
+  number?: number;
 }
 export interface BulletsVisual {
   type: 'bullets';
@@ -618,6 +777,32 @@ export interface TimelineVisual {
   note?: string;
 }
 /**
+ * One cream board with a heading and a few drawn parts, for theme.frame.style board. The narration carries the explanation; the board shows one thing at a time.
+ */
+export interface BoardVisual {
+  type: 'board';
+  title: string;
+  /**
+   * Exact substring of title underlined with the marker.
+   */
+  mark?: string;
+  /**
+   * @minItems 1
+   * @maxItems 3
+   */
+  rows: BoardElement[][];
+  /**
+   * Reveals elements up to this step (default: all). Consecutive scenes that differ only by show/focus keep the board on screen and add to it.
+   */
+  show?: number;
+  /**
+   * Ids of the elements being talked about; they get a ring.
+   *
+   * @maxItems 4
+   */
+  focus?: Identifier[];
+}
+/**
  * Persistent chapter bar shown above every scene. Each group bundles one or more sections in order.
  */
 export interface Navigation {
@@ -646,10 +831,6 @@ export interface Thumbnail {
    * @maxItems 2
    */
   textLines: string[];
-  /**
-   * @maxItems 2
-   */
-  speakerIds?: Identifier[];
   layout?: 'left' | 'center' | 'right';
 }
 export interface Outputs {

@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
 import type {ProjectLock, SceneVisual, Speaker, VideoProject} from '../src/shared/video-types.js';
 import {digestFile} from '../src/core/fs-safe.js';
+import {runProcess} from '../src/core/process.js';
 import {bigramContainment, lintBrief, lintProject, MIN_SUBTITLE_FONT_SIZE} from '../src/core/lint.js';
 import {resolveProject, type VoiceProvider} from '../src/core/resolver.js';
 import {CUE_OFFSETS, MOTION_OFFSETS, TRANSITION_OFFSETS, planReviewFrames} from '../src/core/review-frames.js';
@@ -11,8 +12,9 @@ import {clearSchemaCacheForTests, validateProject} from '../src/core/schema.js';
 import {speechMilliseconds} from '../src/core/voicevox.js';
 import {DIMMED_OPACITY, stepColumns} from '../src/render/deck.js';
 import {diagramLayout, linkGeometry, linkLanes, packetPosition, STAGE, timelineTicks} from '../src/render/diagrams.js';
+import {sameHeading} from '../src/render/layout.js';
 import {CODE_PANEL, DECK_FRAME, PAGE_FADE_IN_FRAMES, codeFontSize, deckGeometry, pageOpacity, splitSubtitle, subtitleAtFrame, timeSubtitleCues, visualLayoutKey} from '../src/render/layout.js';
-import {BLANK_BOTTOM_WARNING_RATIO, blankLayoutWarnings, lastInkRow} from '../src/render/layout-metrics.js';
+import {BLANK_BOTTOM_WARNING_RATIO, blankLayoutWarnings, boardOverflowWarnings, lastInkRow, measureLayout} from '../src/render/layout-metrics.js';
 import {hasCompletePassingReviewGatesV2, passingReviewGates, passingReviewGatesV2, reviewGatesPass, reviewIssuesPass} from '../src/shared/review.js';
 
 const schemaPath = resolve(import.meta.dirname, '../../schemas/video-project.schema.json');
@@ -177,8 +179,18 @@ describe('diagram visuals', () => {
     // A packet on a straight link rests inside the gap, clear of both nodes.
     const rest = packetPosition(forward, 1, 120, true);
     expect(rest.x + 60).toBeLessThanOrEqual(forward.point(1).x);
+    // With room to travel it leaves from beside the sending node, clear of its text.
     expect(packetPosition(forward, 0, 120, true).x - 60).toBeGreaterThanOrEqual(forward.point(0).x);
+    // It crosses the gap even in a four-node diagram, where the gap is narrower than the packet.
+    const narrow = linkGeometry(0, 1, 4, 0, 1);
+    expect(packetPosition(narrow, 1, 138, true).x - packetPosition(narrow, 0, 138, true).x).toBeGreaterThanOrEqual(90);
+    expect(packetPosition(narrow, 1, 138, true).x + 69).toBeLessThanOrEqual(narrow.point(1).x);
     expect(packetPosition(back, 1, 120, true).x - 60).toBeGreaterThanOrEqual(back.point(1).x);
+    // Pages that keep type, tag and title cut in without a fade; a different title or a missing one fades.
+    const page = (title: string, extra = ''): SceneVisual => ({type: 'slide', tag: '確認', title, blocks: [{kind: 'callout', text: `本文${extra}`}]});
+    expect(sameHeading(page('同じ見出し'), page('同じ見出し', '2'))).toBe(true);
+    expect(sameHeading(page('前の見出し'), page('次の見出し'))).toBe(false);
+    expect(sameHeading(undefined, page('最初'))).toBe(false);
     const arc = linkGeometry(0, 2, 3, 0, 1);
     expect(arc.point(0.5).y).toBeLessThan(arc.point(0).y);
     // The arc peaks clear above a group frame (top edge 72px) and its label sits above the arc.
@@ -211,6 +223,8 @@ describe('diagram visuals', () => {
     await expect(broken((scenes) => { (scenes[3]!.visual as Timeline).tracks[0]!.segments[1]!.start = 2; })).rejects.toMatchObject({code: 'TIMELINE_SEGMENT_INVALID'});
     await expect(broken((scenes) => { (scenes[3]!.visual as Timeline).cursor = 99; })).rejects.toMatchObject({code: 'TIMELINE_CURSOR_INVALID'});
     await expect(broken((scenes) => { ((scenes[4]!.visual as Extract<SceneVisual, {type: 'slide'}>).blocks[0] as {highlightLines: number[]}).highlightLines = [9]; })).rejects.toMatchObject({code: 'HIGHLIGHT_OUT_OF_RANGE'});
+    // An image block must point at a registered image asset.
+    await expect(broken((scenes) => { (scenes[4]!.visual as Extract<SceneVisual, {type: 'slide'}>).blocks.push({kind: 'image', assetId: 'missing-image'}); })).rejects.toMatchObject({category: 'schema'});
   });
 });
 
@@ -327,5 +341,20 @@ describe('rendered output checks', () => {
     gray[15 * width] = 0; // a single stray pixel is not content
     expect(lastInkRow(gray, width, height)).toBe(11);
     expect(blankLayoutWarnings([{sceneId: 'low', blankBottomRatio: BLANK_BOTTOM_WARNING_RATIO - 0.05, blankBottomPx: 200}, {sceneId: 'high', blankBottomRatio: 0.4, blankBottomPx: 330}]).map((item) => item.sceneId)).toEqual(['high']);
+  });
+
+  it('reports a board whose parts reach its bottom edge', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'board-overflow-'));
+    roots.push(directory);
+    const still = async (name: string, partHeight: number) => {
+      const file = resolve(directory, `${name}.png`);
+      // Cream board on a dark backdrop with one dark part centred on it.
+      await runProcess('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x1C2733:s=1920x1080', '-vf', `drawbox=60:52:1800:800:0xFBF7EE:fill,drawbox=400:${452 - partHeight / 2}:600:${partHeight}:0x1D2430:fill`, '-frames:v', '1', file], {timeoutMs: 30_000, category: 'render'});
+      return file;
+    };
+    const project = {theme: {frame: {style: 'board'}}} as unknown as VideoProject;
+    const scenes = ['fits', 'spills'].map((id) => ({id, visual: {type: 'board', title: id, rows: []}})) as unknown as Parameters<typeof measureLayout>[1];
+    const metrics = await measureLayout(project, scenes, [await still('fits', 640), await still('spills', 790)]);
+    expect(boardOverflowWarnings(metrics).map((item) => item.sceneId)).toEqual(['spills']);
   });
 });

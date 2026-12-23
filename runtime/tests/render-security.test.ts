@@ -206,6 +206,12 @@ describe('render asset isolation', () => {
     expect(representativeStoryboardFrame({startFrame: 30, durationInFrames: 1, visual}, 180)).toBe(30);
   });
 
+  it('captures a board after its parts have arrived, bounded to the scene', () => {
+    const visual = {type: 'board' as const, title: 't', rows: [[{kind: 'text' as const, text: 'a'}]] as [[{kind: 'text'; text: string}]]};
+    expect(representativeStoryboardFrame({startFrame: 30, durationInFrames: 100, visual}, 180)).toBe(75);
+    expect(representativeStoryboardFrame({startFrame: 30, durationInFrames: 20, visual}, 180)).toBe(49);
+  });
+
   it('does not publish an output directory when cancellation wins before commit', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-cancel-commit-'));
     temporaryDirectories.push(root);

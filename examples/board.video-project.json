@@ -1,0 +1,185 @@
+{
+  "schemaVersion": "1.0.0",
+  "meta": {
+    "id": "board-sample",
+    "title": "板の型の見本",
+    "description": "1枚の板に部品を足していく型の無音の見本です。",
+    "language": "ja-JP"
+  },
+  "canvas": {
+    "preset": "youtube-1080p",
+    "fps": 30
+  },
+  "theme": {
+    "backgroundColor": "#1C2733",
+    "foregroundColor": "#F9FAFB",
+    "accentColor": "#38BDF8",
+    "fontFamily": "Noto Sans CJK JP",
+    "spacing": "comfortable",
+    "subtitleStyle": {
+      "fontSize": 54,
+      "maxLines": 2,
+      "backgroundColor": "#000000CC",
+      "color": "#FFFFFF"
+    },
+    "frame": {
+      "style": "board"
+    }
+  },
+  "assets": [],
+  "speakers": [],
+  "sections": [
+    {
+      "id": "main",
+      "title": "動画になるまで",
+      "scenes": [
+        {
+          "id": "card",
+          "durationMs": 2000,
+          "visual": {
+            "type": "title",
+            "title": "動画になるまで",
+            "number": 1
+          }
+        },
+        {
+          "id": "step-0",
+          "durationMs": 2000,
+          "visual": {
+            "type": "board",
+            "title": "台本が動画になる",
+            "mark": "動画",
+            "rows": [
+              [
+                {
+                  "kind": "icon",
+                  "icon": "file",
+                  "label": "台本",
+                  "tone": "accent"
+                },
+                {
+                  "kind": "arrow",
+                  "step": 1
+                },
+                {
+                  "kind": "icon",
+                  "icon": "voice",
+                  "label": "声",
+                  "step": 1
+                },
+                {
+                  "kind": "arrow",
+                  "step": 2
+                },
+                {
+                  "kind": "icon",
+                  "icon": "video",
+                  "label": "動画",
+                  "step": 2
+                }
+              ]
+            ],
+            "show": 0
+          }
+        },
+        {
+          "id": "step-1",
+          "durationMs": 2000,
+          "visual": {
+            "type": "board",
+            "title": "台本が動画になる",
+            "mark": "動画",
+            "rows": [
+              [
+                {
+                  "kind": "icon",
+                  "icon": "file",
+                  "label": "台本",
+                  "tone": "accent"
+                },
+                {
+                  "kind": "arrow",
+                  "step": 1
+                },
+                {
+                  "kind": "icon",
+                  "icon": "voice",
+                  "label": "声",
+                  "step": 1
+                },
+                {
+                  "kind": "arrow",
+                  "step": 2
+                },
+                {
+                  "kind": "icon",
+                  "icon": "video",
+                  "label": "動画",
+                  "step": 2
+                }
+              ]
+            ],
+            "show": 1
+          }
+        },
+        {
+          "id": "step-2",
+          "durationMs": 2000,
+          "visual": {
+            "type": "board",
+            "title": "台本が動画になる",
+            "mark": "動画",
+            "rows": [
+              [
+                {
+                  "kind": "icon",
+                  "icon": "file",
+                  "label": "台本",
+                  "tone": "accent"
+                },
+                {
+                  "kind": "arrow",
+                  "step": 1
+                },
+                {
+                  "kind": "icon",
+                  "icon": "voice",
+                  "label": "声",
+                  "step": 1
+                },
+                {
+                  "kind": "arrow",
+                  "step": 2
+                },
+                {
+                  "kind": "icon",
+                  "icon": "video",
+                  "label": "動画",
+                  "step": 2
+                }
+              ]
+            ],
+            "show": 2
+          }
+        }
+      ]
+    }
+  ],
+  "thumbnail": {
+    "textLines": [
+      "JSONから動画を作る"
+    ],
+    "layout": "center"
+  },
+  "outputs": {
+    "video": true,
+    "captions": true,
+    "chapters": true,
+    "thumbnail": true,
+    "storyboard": true
+  },
+  "policies": {
+    "allowUnknownRights": false,
+    "maxDurationMinutes": 1
+  }
+}

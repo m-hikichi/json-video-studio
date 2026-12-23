@@ -157,7 +157,6 @@
             "video",
             "audio",
             "font",
-            "avatar",
             "voice"
           ]
         },
@@ -340,9 +339,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 2000
-        },
-        "emotion": {
-          "$ref": "#/$defs/identifier"
         },
         "audioAssetId": {
           "type": "string",

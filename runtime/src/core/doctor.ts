@@ -62,7 +62,7 @@ export async function doctor(options: DoctorOptions = {}): Promise<DoctorReport>
   const checks = await Promise.all([
     capture('node', async () => process.version, 'Use the Docker image.'),
     capture('workspace-write', () => assertWritable(workspaceRoot), 'Check the /workspace Docker mount and permissions.'),
-    capture('plugin-data-write', () => assertWritable(dataRoot), 'Check the /data Docker mount (~/.json-video-studio) and permissions.'),
+    capture('plugin-data-write', () => assertWritable(dataRoot), 'Check the /data Docker volume (json-video-studio-data) and permissions.'),
     capture('schemas', async () => {
       const schemaPath = await resolveSchemaPath(options.schemaPath);
       await Promise.all([projectValidator(schemaPath), lockValidator(schemaPath)]);

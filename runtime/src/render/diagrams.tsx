@@ -51,7 +51,7 @@ const Stage = ({children, title, note, tone}: {children: React.ReactNode; title?
   <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18, color: tone.text}}>
     {title ? <div lang="ja" style={{fontSize: 46, fontWeight: 900, lineHeight: 1.2, textAlign: 'center', ...phraseWrap}}>{title}</div> : null}
     {children}
-    {note ? <div lang="ja" style={{fontSize: 28, color: tone.sub, textAlign: 'center', maxWidth: STAGE.width, ...phraseWrap}}>{note}</div> : null}
+    {note ? <div lang="ja" style={{fontSize: 36, color: tone.text, textAlign: 'center', maxWidth: STAGE.width, ...phraseWrap}}>{note}</div> : null}
   </div>
 );
 
@@ -137,17 +137,21 @@ export const linkLabelUnits = (count: number): number => {
 };
 
 /**
- * Centre of a packet `width` px wide at travel `t`. On a straight link it stays
- * inside the gap, so it rests beside the receiving node instead of covering it.
+ * Centre of a packet `width` px wide at travel `t`. On a straight link it rests
+ * beside the receiving node. It leaves from beside the sending node when the
+ * gap leaves room to travel, and from on top of it when the gap is narrower
+ * than the packet, so it always visibly moves.
  */
 export const packetPosition = (geometry: Pick<LinkGeometry, 'point'>, t: number, width: number, straight: boolean): {x: number; y: number} => {
   if (!straight) return geometry.point(t);
   const start = geometry.point(0);
   const end = geometry.point(1);
-  const length = Math.abs(end.x - start.x);
-  const inset = Math.min(width / 2 + 6, length / 2);
   const direction = Math.sign(end.x - start.x) || 1;
-  return {x: start.x + direction * (inset + (length - inset * 2) * t), y: start.y};
+  const to = end.x - direction * (width / 2 + 6);
+  // With room to travel, leave from the edge of the sending node; in a gap narrower than that, from on top of it.
+  const clear = start.x + direction * (width / 2 + 6);
+  const from = (to - clear) * direction >= 60 ? clear : start.x - direction * (width / 2);
+  return {x: from + (to - from) * t, y: start.y};
 };
 
 /** Lane of each link among the links joining the same pair of nodes. */
@@ -174,7 +178,8 @@ const DiagramNode = ({node, x, width, amount, previousAmount, anyActive, tone, s
       boxShadow: eased > 0 ? `0 0 0 ${(eased * 3).toFixed(1)}px ${tone.markerLine}, 0 12px 30px rgba(0, 0, 0, ${(0.22 * eased).toFixed(2)})` : 'none',
       opacity: 1 - (1 - DIMMED_OPACITY) * anyActive * (1 - eased)}}>
       <div lang="ja" style={{fontSize: width < 280 ? 36 : 46, fontWeight: 900, lineHeight: 1.2, color: tone.text, ...phraseWrap}}>{node.label}</div>
-      {node.detail ? <div lang="ja" style={{fontSize: width < 280 ? 26 : 31, lineHeight: 1.35, color: tone.sub, ...phraseWrap}}>{node.detail}</div> : null}
+      {/* Full text colour: a dimmed node fades to 75%, and the lighter sub colour would drop below 4.5:1 on white. */}
+      {node.detail ? <div lang="ja" style={{fontSize: width < 280 ? 26 : 31, lineHeight: 1.35, color: tone.text, ...phraseWrap}}>{node.detail}</div> : null}
     </div>
   );
 };
@@ -252,7 +257,7 @@ export const DiagramTemplate = ({visual, previousVisual, tone, staticPreview = f
           const on = activeLinks.has(index);
           return (
             <div key={`label-${index}`} lang="ja" style={{position: 'absolute', left: geometry.label.x - geometry.label.width / 2, width: geometry.label.width, top: geometry.label.y, textAlign: 'center',
-              fontSize: 30, lineHeight: 1.3, whiteSpace: 'nowrap', fontWeight: on ? 900 : 600, color: on ? tone.text : tone.sub, opacity: activeLinks.size > 0 && !on ? DIMMED_OPACITY : 1}}>
+              fontSize: 30, lineHeight: 1.3, whiteSpace: 'nowrap', fontWeight: on ? 900 : 600, color: tone.text, opacity: activeLinks.size > 0 && !on ? DIMMED_OPACITY : 1}}>
               {/* An opaque backing keeps the label readable where a group frame's edge runs through the gap. */}
               <span style={{background: tone.panel, borderRadius: 6, padding: '0 6px'}}>{link.label}</span>
             </div>
@@ -279,7 +284,7 @@ interface NestItem {id: string; label: string; detail?: string; children?: NestI
 const NestBox = ({item, depth, highlight, previousHighlight, tone, staticPreview}: {item: NestItem; depth: number; highlight: ReadonlySet<string>; previousHighlight: ReadonlySet<string> | undefined; tone: DiagramTone; staticPreview: boolean}) => {
   const amount = useAmount(highlight.has(item.id) ? 1 : 0, previousHighlight ? (previousHighlight.has(item.id) ? 1 : 0) : undefined, staticPreview);
   const labelSize = [46, 40, 34][depth] ?? 34;
-  const detailSize = [31, 28, 26][depth] ?? 26;
+  const detailSize = [34, 32, 30][depth] ?? 30;
   const children = item.children ?? [];
   return (
     <div style={{display: 'flex', flexDirection: 'column', gap: depth === 2 ? 4 : 14, boxSizing: 'border-box', minWidth: 0, borderRadius: 20 - depth * 4, padding: depth === 2 ? '26px 20px' : '22px 26px 26px', justifyContent: depth === 2 ? 'center' : 'flex-start',
@@ -289,7 +294,7 @@ const NestBox = ({item, depth, highlight, previousHighlight, tone, staticPreview
       boxShadow: amount > 0 ? `0 0 0 ${(amount * 3).toFixed(1)}px ${tone.markerLine}, 0 10px 26px rgba(0,0,0,${(0.2 * amount).toFixed(2)})` : 'none'}}>
       <div style={{display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap'}}>
         <span lang="ja" style={{fontSize: labelSize, fontWeight: 900, color: tone.text, lineHeight: 1.25}}>{item.label}</span>
-        {item.detail ? <span lang="ja" style={{fontSize: detailSize, color: tone.sub, lineHeight: 1.35, ...phraseWrap}}>{item.detail}</span> : null}
+        {item.detail ? <span lang="ja" style={{fontSize: detailSize, color: tone.text, lineHeight: 1.35, ...phraseWrap}}>{item.detail}</span> : null}
       </div>
       {children.length ? (
         <div style={{display: 'grid', gridTemplateColumns: `repeat(${children.length}, minmax(0, 1fr))`, gap: 18 - depth * 4, flex: 1}}>

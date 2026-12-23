@@ -1,5 +1,5 @@
 import type {Scene, SceneVisual, VideoProject} from '../shared/video-types.js';
-import {buildPreviewScenes, codeFontSize, isCoverVisual, isDeckFrame, sceneContinuity, splitSubtitle, subtitleLineUnits, textUnits} from '../render/layout.js';
+import {buildPreviewScenes, codeFontSize, isCoverVisual, isDeckFrame, isBoardFrame, sceneContinuity, splitSubtitle, subtitleLineUnits, textUnits} from '../render/layout.js';
 import {linkLabelUnits} from '../render/diagrams.js';
 
 /**
@@ -46,7 +46,7 @@ export const REPEATED_TEXT_CONTAINMENT = 0.65;
 const ABSOLUTE_TERMS =['必ず', '絶対', '常に', '完全に', '一切', '誰でも', 'すべて', '全て', 'ずれません', 'ずれない', '同じになる', '同じになります', '同じ動画になります', '間違いなく', '100%'];
 
 /** Visual types whose form itself carries a relation (order, hand-off, containment, time, comparison, a real artefact). */
-const RELATIONAL_TYPES = new Set<SceneVisual['type']>(['flow', 'diagram', 'nest', 'timeline', 'split', 'code', 'media', 'metric']);
+const RELATIONAL_TYPES = new Set<SceneVisual['type']>(['flow', 'diagram', 'nest', 'timeline', 'split', 'code', 'media', 'metric', 'board']);
 
 const normalize = (text: string): string => text.replace(/[\s、。，．,.!！?？「」『』（）()：:・]/gu, '');
 
@@ -151,7 +151,8 @@ export const lintProject = (project: VideoProject): LintFinding[] => {
   // A video that opens straight into an explanation feels cut off: the viewer is not told what they are watching.
   const opening = scenes[0];
   const totalSeconds = buildPreviewScenes(project).reduce((sum, scene) => sum + scene.durationInFrames, 0) / project.canvas.fps;
-  if (opening && opening.visual.type !== 'title' && totalSeconds >= MIN_SECONDS_FOR_TITLE) {
+  // The board frame opens with the question or the result and shows the title after it.
+  if (opening && !isBoardFrame(project) && opening.visual.type !== 'title' && totalSeconds >= MIN_SECONDS_FOR_TITLE) {
     findings.push({
       code: 'OPENING_TITLE_MISSING', severity: 'warning', category: 'explanation', sceneIds: [opening.id], evidence: opening.visual.type,
       message: '最初の場面がタイトル画面（visual.type: title）ではありません。何の動画かを示さずに説明が始まり、途中から始まったように見えます',
@@ -211,7 +212,8 @@ export const lintProject = (project: VideoProject): LintFinding[] => {
   // A diagram whose packet moves, a timeline whose cursor moves and a flow that advances change more than emphasis.
   const moves = (visual: SceneVisual): boolean => visual.type === 'flow'
     || (visual.type === 'diagram' && visual.active?.packet !== undefined)
-    || (visual.type === 'timeline' && visual.cursor !== undefined);
+    || (visual.type === 'timeline' && visual.cursor !== undefined)
+    || (visual.type === 'board' && visual.show !== undefined);
   const longRuns = contentPages.filter((page) => page.scenes.filter((scene) => !moves(scene.visual)).length > MAX_EMPHASIS_ONLY_SCENES);
   if (longRuns.length) {
     findings.push({

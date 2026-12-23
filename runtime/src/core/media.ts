@@ -33,7 +33,6 @@ export interface MediaInspection {
 
 export const ALLOWED_EXTENSIONS: Record<AssetType, ReadonlySet<string>> = {
   image: new Set(['.png', '.jpg', '.jpeg', '.webp']),
-  avatar: new Set(['.png', '.jpg', '.jpeg', '.webp']),
   video: new Set(['.mp4', '.webm', '.mov']),
   audio: new Set(['.wav', '.mp3', '.m4a', '.ogg']),
   font: new Set(['.ttf', '.otf', '.woff2']),
@@ -41,7 +40,6 @@ export const ALLOWED_EXTENSIONS: Record<AssetType, ReadonlySet<string>> = {
 
 const MAX_SIZE: Record<AssetType, number> = {
   image: 50 * 1024 * 1024,
-  avatar: 50 * 1024 * 1024,
   video: 2 * 1024 * 1024 * 1024,
   audio: 500 * 1024 * 1024,
   font: 20 * 1024 * 1024,
@@ -203,21 +201,21 @@ export function assertExpectedMedia(type: AssetType, details: MediaInspection, p
       hint: 'Do not rename media to a different extension; convert it to the declared format.',
     });
   }
-  const expected = type === 'avatar' ? 'image/' : `${type}/`;
+  const expected = `${type}/`;
   if (type !== 'font' && !mime.startsWith(expected)) {
     throw new AppError('ASSET_MIME_MISMATCH', `${path} is ${mime}, expected ${expected}*.`, {
       category: 'policy',
       hint: 'Use a supported file extension matching the actual media type.',
     });
   }
-  if ((type === 'image' || type === 'avatar' || type === 'video') && !details.streamTypes.includes('video')) {
+  if ((type === 'image' || type === 'video') && !details.streamTypes.includes('video')) {
     throw new AppError('ASSET_STREAM_MISMATCH', `${path} has no decodable video/image stream.`, {category: 'policy'});
   }
   if (type === 'audio' && !details.streamTypes.includes('audio')) {
     throw new AppError('ASSET_STREAM_MISMATCH', `${path} has no decodable audio stream.`, {category: 'policy'});
   }
   const imageCodecs = new Set(['png', 'mjpeg', 'webp']);
-  if ((type === 'image' || type === 'avatar') && !details.codecs.some((codec) => imageCodecs.has(codec))) {
+  if (type === 'image' && !details.codecs.some((codec) => imageCodecs.has(codec))) {
     throw new AppError('IMAGE_CODEC_REJECTED', `${path} is not a supported PNG, JPEG, or WebP image.`, {category: 'policy'});
   }
 }

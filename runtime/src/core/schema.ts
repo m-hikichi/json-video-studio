@@ -145,7 +145,6 @@ function semanticValidation(project: VideoProject): void {
     }
     const allowedExtensions: Record<VideoProject['assets'][number]['type'], readonly string[]> = {
       image: ['.png', '.jpg', '.jpeg', '.webp'],
-      avatar: ['.png', '.jpg', '.jpeg', '.webp'],
       video: ['.mp4', '.webm', '.mov'],
       audio: ['.wav', '.mp3', '.m4a', '.ogg'],
       font: ['.ttf', '.otf', '.woff2'],
@@ -190,12 +189,15 @@ function semanticValidation(project: VideoProject): void {
   });
 
   project.speakers.forEach((speaker, index) => {
-    requireAsset(speaker.avatar?.defaultAssetId, `/speakers/${index}/avatar/defaultAssetId`, ['image', 'avatar']);
-    requireAsset(speaker.avatar?.mouthOpenAssetId, `/speakers/${index}/avatar/mouthOpenAssetId`, ['image', 'avatar']);
-    Object.entries(speaker.avatar?.expressions ?? {}).forEach(([emotion, assetId]) => {
-      requireAsset(assetId, `/speakers/${index}/avatar/expressions/${escapePointer(emotion)}`, ['image', 'avatar']);
-    });
+    requireAsset(speaker.character?.assetId, `/speakers/${index}/character/assetId`, 'image');
+    requireAsset(speaker.character?.speakingAssetId, `/speakers/${index}/character/speakingAssetId`, 'image');
   });
+  if (project.theme.frame?.characters === 'sides') {
+    if (project.theme.frame.style !== 'board') throw new AppError('CHARACTERS_NEED_BOARD', 'theme.frame.characters "sides" needs theme.frame.style "board".', {category: 'schema', jsonPointer: '/theme/frame/characters'});
+    if (project.speakers.length > 2) throw new AppError('TOO_MANY_CHARACTERS', 'theme.frame.characters "sides" has room for two speakers.', {category: 'schema', jsonPointer: '/speakers'});
+    const missing = project.speakers.findIndex((speaker) => !speaker.character);
+    if (missing >= 0) throw new AppError('CHARACTER_MISSING', `Speaker ${project.speakers[missing]!.id} has no character picture.`, {category: 'schema', jsonPointer: `/speakers/${missing}/character`});
+  }
 
   for (const [sectionIndex, section] of project.sections.entries()) {
     requireAsset(section.backgroundAssetId, `/sections/${sectionIndex}/backgroundAssetId`, 'image');
@@ -219,7 +221,22 @@ function semanticValidation(project: VideoProject): void {
       }
       requireAsset(scene.audioAssetId, `${base}/audioAssetId`, 'audio');
       requireAsset(scene.sfxAssetId, `${base}/sfxAssetId`, 'audio');
-      if (scene.visual.type === 'media') requireAsset(scene.visual.assetId, `${base}/visual/assetId`, ['image', 'avatar', 'video']);
+      if (scene.visual.type === 'media') requireAsset(scene.visual.assetId, `${base}/visual/assetId`, ['image', 'video']);
+      const boardFrame = project.theme.frame?.style === 'board';
+      if (boardFrame !== (scene.visual.type === 'board') && !(boardFrame && (scene.visual.type === 'title' || scene.visual.type === 'outro'))) {
+        throw new AppError('BOARD_VISUAL_MISMATCH', `Scene ${scene.id}: the board frame draws board, title and outro, and the board visual needs the board frame.`, {category: 'schema', jsonPointer: `${base}/visual/type`});
+      }
+      if (scene.visual.type === 'board') {
+        const {title, mark, rows, focus} = scene.visual;
+        if (mark && !title.includes(mark)) throw new AppError('EMPHASIS_NOT_FOUND', `mark must be an exact substring of title in scene ${scene.id}.`, {category: 'schema', jsonPointer: `${base}/visual/mark`});
+        rows.forEach((row, rowIndex) => row.forEach((element, index) => {
+          if (element.kind === 'image') requireAsset(element.assetId, `${base}/visual/rows/${rowIndex}/${index}/assetId`, ['image', 'video']);
+        }));
+        const ids = new Set(rows.flat().flatMap((element) => (element.id ? [element.id] : [])));
+        focus?.forEach((id, index) => {
+          if (!ids.has(id)) throw new AppError('FOCUS_NOT_FOUND', `focus ${id} is not an element of scene ${scene.id}.`, {category: 'schema', jsonPointer: `${base}/visual/focus/${index}`});
+        });
+      }
       if (scene.visual.type === 'flow' && scene.visual.activeStep >= scene.visual.steps.length) {
         throw new AppError('FLOW_ACTIVE_STEP_INVALID', `Flow activeStep must select an existing step in scene ${scene.id}.`, {category: 'schema', jsonPointer: `${base}/visual/activeStep`});
       }
@@ -275,6 +292,9 @@ function semanticValidation(project: VideoProject): void {
               break;
             case 'code':
               checkIndexes(block.highlightLines?.map((value) => value - 1), block.code.split(/\r?\n/u).length, 'highlightLines');
+              break;
+            case 'image':
+              requireAsset(block.assetId, `${blockBase}/assetId`, ['image']);
               break;
             default:
               checkIndexes(block.highlight, block.items.length, 'highlight');
@@ -377,14 +397,6 @@ function semanticValidation(project: VideoProject): void {
   }
   requireAsset(project.audio?.bgmAssetId, '/audio/bgmAssetId', 'audio');
   requireAsset(project.thumbnail.backgroundAssetId, '/thumbnail/backgroundAssetId', 'image');
-  project.thumbnail.speakerIds?.forEach((speakerId, index) => {
-    if (!speakers.has(speakerId)) {
-      throw new AppError('UNKNOWN_SPEAKER', `Unknown thumbnail speaker id: ${speakerId}`, {
-        category: 'schema',
-        jsonPointer: `/thumbnail/speakerIds/${index}`,
-      });
-    }
-  });
 }
 
 export async function validateProject(

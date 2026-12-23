@@ -6,12 +6,12 @@ import {bundle} from '@remotion/bundler';
 import {makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import type {ProjectLock, RenderArtifacts, VideoProject} from '../shared/video-types.js';
 import {isReviewSchemaV2, reviewGatesPass, reviewIssuesPass} from '../shared/review.js';
-import {blankLayoutWarnings, measureDeckLayout, type LayoutMetric} from './layout-metrics.js';
+import {blankLayoutWarnings, boardOverflowWarnings, measureLayout, type LayoutMetric} from './layout-metrics.js';
 import {lintProject, type LintFinding} from '../core/lint.js';
 import {hasPassingNarrationReview} from '../shared/narration-review.js';
 import {resolveSafeAssetPath, stageRenderAssets} from './assets.js';
 import type {RemotionRenderInput} from './composition.js';
-import {collectLayoutWarnings} from './layout.js';
+import {boardPaceWarnings, collectLayoutWarnings, isBoardFrame} from './layout.js';
 import {AppError, throwIfAborted} from '../core/errors.js';
 import {digestFile, digestJson} from '../core/fs-safe.js';
 import {runProcess} from '../core/process.js';
@@ -59,7 +59,8 @@ export interface MediaInspection {
   sizeBytes: number;
   bitRate?: number;
   video?: {codec: string; width: number; height: number; fps: number; pixelFormat?: string};
-  audio?: {codec: string; sampleRate?: number; channels?: number};
+  /** integratedLufs: programme loudness of the whole audio track (EBU R128). Video sites play around -14 LUFS. */
+  audio?: {codec: string; sampleRate?: number; channels?: number; integratedLufs?: number};
 }
 
 export interface ArtifactManifest {
@@ -240,6 +241,8 @@ const representativeFrameWithoutCues = (
     scene.visual?.type === 'bullets'
       ? Math.max(12, (scene.visual.items.length - 1) * 5 + 10)
       : scene.visual?.type === 'flow' || scene.visual?.type === 'diagram' || scene.visual?.type === 'timeline' ? 40
+      // The last part of a board starts within a second and settles half a second later.
+      : scene.visual?.type === 'board' ? 45
       : Math.min(12, Math.max(0, Math.floor(scene.durationInFrames / 2))),
   ),
 );
@@ -429,13 +432,13 @@ const SCENES_PER_CONTACT_SHEET = 12;
 
 type StoryboardResult = RenderArtifacts & {warnings: ReturnType<typeof collectLayoutWarnings>; layoutMetrics: LayoutMetric[]; lint: LintFinding[]};
 
-const storyboardResult = (outputDirectory: string, project: VideoProject, sceneNames: string[], contactSheetNames: string[], layoutMetrics: LayoutMetric[]): StoryboardResult => ({
+const storyboardResult = (outputDirectory: string, project: VideoProject, sceneNames: string[], contactSheetNames: string[], layoutMetrics: LayoutMetric[], scenes: ProjectLock['scenes']): StoryboardResult => ({
   outputDirectory,
   storyboard: sceneNames.map((name) => path.join(outputDirectory, name)),
   contactSheet: path.join(outputDirectory, 'contact-sheet.png'),
   contactSheets: contactSheetNames.map((name) => path.join(outputDirectory, name)),
   thumbnailPreview: path.join(outputDirectory, 'thumbnail-preview.png'),
-  warnings: [...collectLayoutWarnings(project), ...blankLayoutWarnings(layoutMetrics)],
+  warnings: [...collectLayoutWarnings(project), ...(isBoardFrame(project) ? boardOverflowWarnings : blankLayoutWarnings)(layoutMetrics), ...boardPaceWarnings(scenes, project)],
   layoutMetrics,
   lint: lintProject(project),
 });
@@ -454,7 +457,7 @@ const existingStoryboard = async (outputDirectory: string, project: VideoProject
     return undefined;
   }
   const stills = sceneNames.map((name) => path.join(outputDirectory, name));
-  return storyboardResult(outputDirectory, project, sceneNames, contactSheetNames, await measureDeckLayout(project, lock.scenes, stills, signal));
+  return storyboardResult(outputDirectory, project, sceneNames, contactSheetNames, await measureLayout(project, lock.scenes, stills, signal), lock.scenes);
 };
 
 /** @internal Atomic publication boundary shared by storyboard and final render. */
@@ -539,12 +542,12 @@ export const storyboardProject = async (options: CommonRenderOptions): Promise<S
     const thumbnailPreviewTemp = path.join(temporaryOutput, 'thumbnail-preview.png');
     await renderStillWithSignal({composition: thumbnailComposition, serveUrl, output: thumbnailPreviewTemp, inputProps, imageFormat: 'png', ...shared}, options.signal);
     // Measured before the directory is committed, so no scratch file can end up in the storyboard.
-    const layoutMetrics = scenes.length ? await measureDeckLayout(project, scenes, storyboard, options.signal) : [];
+    const layoutMetrics = scenes.length ? await measureLayout(project, scenes, storyboard, options.signal) : [];
 
     await commitOutputDirectory(temporaryOutput, outputDirectory, options.signal);
     committed = true;
     notify(options, 'complete', 1, 'storyboardを生成しました');
-    return storyboardResult(outputDirectory, project, storyboard.map((source) => path.basename(source)), contactSheetNames, layoutMetrics);
+    return storyboardResult(outputDirectory, project, storyboard.map((source) => path.basename(source)), contactSheetNames, layoutMetrics, lock?.scenes ?? []);
   } finally {
     await Promise.allSettled([browser?.close({silent: false}), staged.cleanup(), ...(committed ? [] : [rm(temporaryOutput, {recursive: true, force: true})])]);
   }
@@ -706,6 +709,14 @@ export const inspectOutput = async ({mediaPath, signal, timeoutMs = 30_000}: Ins
       ...(audio.sample_rate ? {sampleRate: Number(audio.sample_rate)} : {}),
       ...(audio.channels ? {channels: Number(audio.channels)} : {}),
     };
+    // Advisory only: a quiet mix is a quality finding, not a broken file, so a failed measurement is skipped.
+    try {
+      const {stderr} = await runProcess(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-hide_banner', '-nostats', '-i', absolutePath, '-vn', '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], {
+        timeoutMs: Math.max(1, timeoutMs), category: 'render', ...(signal === undefined ? {} : {signal}),
+      });
+      const loudness = Number(/"input_i"\s*:\s*"(-?[\d.]+)"/u.exec(stderr)?.[1]);
+      if (Number.isFinite(loudness)) inspection.audio.integratedLufs = loudness;
+    } catch { /* loudness stays unreported */ }
   }
   return inspection;
 };

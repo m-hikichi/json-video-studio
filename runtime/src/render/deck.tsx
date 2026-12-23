@@ -321,7 +321,15 @@ const CodeBlock = ({block, previous, staticPreview}: BlockProps<'code'>) => (
   </div>
 );
 
-const SlideBlockView = ({block, previous, staticPreview}: {block: SlideBlock; previous: SlideBlock | undefined; staticPreview: boolean}) => {
+const ImageBlock = ({block, src}: {block: Extract<SlideBlock, {kind: 'image'}>; src: string | undefined}) => (
+  <div>
+    {block.heading ? <BlockHeading>{block.heading}</BlockHeading> : null}
+    {src ? <Img src={src} style={{display: 'block', width: '100%', border: `2px solid ${DECK.line}`, borderRadius: 12, boxSizing: 'border-box'}} /> : null}
+    {block.caption ? <div style={{marginTop: 8, fontSize: 28, color: DECK.textSub, textAlign: 'center'}}>{block.caption}</div> : null}
+  </div>
+);
+
+const SlideBlockView = ({block, previous, staticPreview, assetUrls}: {block: SlideBlock; previous: SlideBlock | undefined; staticPreview: boolean; assetUrls: Record<string, string>}) => {
   const same = previous?.kind === block.kind ? previous : undefined;
   switch (block.kind) {
     case 'text': return <TextBlock block={block} previous={same as typeof block | undefined} staticPreview={staticPreview} />;
@@ -332,6 +340,7 @@ const SlideBlockView = ({block, previous, staticPreview}: {block: SlideBlock; pr
     case 'list': return <ListBlock block={block} previous={same as typeof block | undefined} staticPreview={staticPreview} />;
     case 'steps': return <StepsBlock block={block} previous={same as typeof block | undefined} staticPreview={staticPreview} />;
     case 'code': return <CodeBlock block={block} previous={same as typeof block | undefined} staticPreview={staticPreview} />;
+    case 'image': return <ImageBlock block={block} src={assetUrls[block.assetId]} />;
   }
 };
 
@@ -350,7 +359,7 @@ export const DeckPageHeader = ({tag, title}: {tag?: string | undefined; title?: 
 ) : null);
 
 /** Header (tag chip + title + gradient rule) and the 12-column block grid of a slide page. */
-export const SlideTemplate = ({visual, previousVisual, staticPreview = false}: {visual: SceneVisual; previousVisual?: SceneVisual | undefined; staticPreview?: boolean}) => {
+export const SlideTemplate = ({visual, previousVisual, staticPreview = false, assetUrls = {}}: {visual: SceneVisual; previousVisual?: SceneVisual | undefined; staticPreview?: boolean; assetUrls?: Record<string, string>}) => {
   if (visual.type !== 'slide') return null;
   const previous = previousVisual?.type === 'slide' ? previousVisual : undefined;
   const zoom = SLIDE_SCALE[visual.scale ?? 'normal'];
@@ -361,7 +370,7 @@ export const SlideTemplate = ({visual, previousVisual, staticPreview = false}: {
         <div style={{zoom, display: 'grid', gridTemplateColumns: 'repeat(12, minmax(0, 1fr))', gap: 24, alignContent: 'start', alignItems: 'stretch'}}>
           {visual.blocks.map((block, index) => (
             <div key={index} style={{gridColumn: `span ${block.span ?? 12}`, minWidth: 0}}>
-              <SlideBlockView block={block} previous={previous?.blocks[index]} staticPreview={staticPreview} />
+              <SlideBlockView block={block} previous={previous?.blocks[index]} staticPreview={staticPreview} assetUrls={assetUrls} />
             </div>
           ))}
         </div>

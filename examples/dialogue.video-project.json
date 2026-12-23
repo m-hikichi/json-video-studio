@@ -47,7 +47,6 @@
           "speakerId": "narrator",
           "text": "JSONに台詞と画面の内容を書くだけで、音声と映像を同期できます。",
           "subtitle": "JSONの台詞と画面から、音声と映像を同期できます。",
-          "emotion": "happy",
           "holdAfterMs": 300,
           "visual": {
             "type": "title",
@@ -97,9 +96,6 @@
     "textLines": [
       "JSONだけで",
       "解説動画を生成"
-    ],
-    "speakerIds": [
-      "narrator"
     ],
     "layout": "left"
   },

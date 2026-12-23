@@ -1,6 +1,5 @@
 import type {
   Asset as GeneratedAsset,
-  Avatar as GeneratedAvatar,
   JSONVideoStudioProject,
   Rights as GeneratedRights,
   Scene as GeneratedScene,
@@ -20,7 +19,6 @@ export type AssetRights = GeneratedRights;
 export type AssetType = GeneratedAsset['type'];
 export type RightsStatus = GeneratedRights['status'];
 export type VoicevoxVoice = GeneratedVoicevoxVoice;
-export type AvatarDefinition = GeneratedAvatar;
 export type Speaker = GeneratedSpeaker;
 export type SceneVisual = GeneratedSceneVisual;
 export type Scene = GeneratedScene;

@@ -1,11 +1,11 @@
 import {readFile, rm} from 'node:fs/promises';
 import {runProcess} from '../core/process.js';
 import type {ResolvedScene, VideoProject} from '../shared/video-types.js';
-import {deckGeometry, isCoverVisual, isDeckFrame} from './layout.js';
+import {BOARD_FRAME, CHARACTER_FRAME, deckGeometry, isBoardFrame, isCoverVisual, isDeckFrame, showsCharacters} from './layout.js';
 
 /**
- * Measured use of the deck card in a rendered storyboard still. The card is
- * white, so the last row that contains anything else is where the content
+ * Measured use of the deck card (or the board) in a rendered storyboard still.
+ * The card is white and the board cream, so the last row that contains anything else is where the content
  * ends; everything below it is empty card.
  */
 export interface LayoutMetric {
@@ -27,9 +27,9 @@ const SHRINK = 4;
 const ffmpeg = () => process.env.FFMPEG_PATH ?? 'ffmpeg';
 
 /** Last row (from the top) that is not blank card, or -1 for an entirely blank image. */
-export const lastInkRow = (gray: Uint8Array, width: number, height: number): number => {
+export const lastInkRow = (gray: Uint8Array, width: number, height: number, paper = 253): number => {
   // Averaged tints of light panels are about 250; pure card is 255.
-  const inked = (value: number) => value < 253;
+  const inked = (value: number) => value < paper;
   for (let row = height - 1; row >= 0; row -= 1) {
     let count = 0;
     for (let column = 0; column < width; column += 1) if (inked(gray[row * width + column]!)) count += 1;
@@ -39,14 +39,25 @@ export const lastInkRow = (gray: Uint8Array, width: number, height: number): num
   return -1;
 };
 
-export const measureDeckLayout = async (
+/** The cream board is about 247 in grey; anything darker than this is a drawn part. */
+const BOARD_PAPER = 235;
+
+const boardMargins = (project: VideoProject) => {
+  const {left, top, scale} = showsCharacters(project) ? CHARACTER_FRAME : {...BOARD_FRAME.board, scale: 1};
+  const width = Math.round(BOARD_FRAME.board.width * scale);
+  const height = Math.round(BOARD_FRAME.board.height * scale);
+  return {left, top, right: 1920 - left - width, bottom: 1080 - top - height};
+};
+
+export const measureLayout = async (
   project: VideoProject,
   scenes: ReadonlyArray<Pick<ResolvedScene, 'id' | 'visual'>>,
   stills: readonly string[],
   signal?: AbortSignal,
 ): Promise<LayoutMetric[]> => {
-  if (!isDeckFrame(project)) return [];
-  const {card} = deckGeometry(project);
+  const board = isBoardFrame(project);
+  if (!board && !isDeckFrame(project)) return [];
+  const card = board ? boardMargins(project) : deckGeometry(project).card;
   // Stay inside the rounded corners and the drop shadow of the card.
   const inset = 16;
   const region = {x: card.left + inset, y: card.top + inset, width: 1920 - card.left - card.right - inset * 2, height: 1080 - card.top - card.bottom - inset * 2};
@@ -63,7 +74,7 @@ export const measureDeckLayout = async (
       });
       const gray = await readFile(raw);
       if (gray.length < width * height) continue;
-      const last = lastInkRow(gray, width, height);
+      const last = lastInkRow(gray, width, height, board ? BOARD_PAPER : undefined);
       const blankRows = height - 1 - last;
       metrics.push({sceneId: scene.id, blankBottomRatio: Math.round((blankRows / height) * 1000) / 1000, blankBottomPx: blankRows * SHRINK});
     } finally {
@@ -80,4 +91,16 @@ export const blankLayoutWarnings = (metrics: readonly LayoutMetric[]): Array<{sc
     field: 'visual',
     severity: 'warning' as const,
     message: `カードの下${Math.round(metric.blankBottomRatio * 100)}%（約${metric.blankBottomPx}px）が空白です。slideのscale/alignで拡大・中央寄せにするか、図解に置き換える、関連内容を統合する、のいずれかで主役に面積を与えてください`,
+  }));
+
+/**
+ * Rows of a board are centred, so parts that are too tall spill over the
+ * heading and the bottom edge alike; a board that fits keeps a margin there.
+ */
+export const boardOverflowWarnings = (metrics: readonly LayoutMetric[]): ReturnType<typeof blankLayoutWarnings> =>
+  metrics.filter((metric) => metric.blankBottomPx < 8).map((metric) => ({
+    sceneId: metric.sceneId,
+    field: 'visual',
+    severity: 'warning' as const,
+    message: '部品が板に収まらず、見出しか板の下端に重なっています。部品を減らす、文を短くする、板を分ける、のいずれかで直してください',
   }));

@@ -1,6 +1,6 @@
 # CLIワークフロー契約
 
-`<json-video>`はSKILL.mdの「実行方法」にあるランチャーを表す。どのコマンドも結果を標準出力へJSONで返し、進捗を標準エラーへ出す。
+`<json-video>`はSKILL.mdの「CLI」にある`docker run`の命令を表す。どのコマンドも結果を標準出力へJSONで返し、進捗を標準エラーへ出す。
 
 ## コマンド
 
@@ -10,7 +10,7 @@
 - `speakers`: VOICEVOX Engineの話者とstyle（`speakerUuid`、`styleId`）を返す。
 - `speech`: projectなしで一文を合成し、WAV（`.json-video-work/speech/<cacheKey>.wav`）、Engineの`kana`、長さを返す。`--text`は合成原稿そのもので、辞書は適用しない。`--speed`（0.5〜2）・`--volume`（0〜2）・`--pitch`（-0.15〜0.15）・`--intonation`（0〜2）を指定できる。cacheは`resolve`と共有する。
 - `resolve`: local assetとVOICEVOXを解決し、content-addressed cacheとlockを作る。`--dry-run`ではファイルや音声を生成しない。
-- `storyboard`: current lockから各scene静止画、contact sheet、サムネイル候補を作る。結果には`warnings`（字幕・表示時間・空白）、`layoutMetrics`（deckの各ページについて、描画結果から測ったカード下の空白率`blankBottomRatio`と`blankBottomPx`）、`lint`（`lint`と同じ指摘）が入る。字幕が分割される場面の静止画は、最も長いcueを表示する。同じlockの絵コンテが既にあれば、描き直さずにその結果を返す。lockがない場合の`preview`は毎回作り直す。
+- `storyboard`: current lockから各scene静止画、contact sheet、サムネイル候補を作る。結果には`warnings`（字幕・表示時間・空白）、`layoutMetrics`（deckとboardの各ページについて、描画結果から測った下の空白率`blankBottomRatio`と`blankBottomPx`。boardでは部品が板に収まらないと`warnings`に出る）、`lint`（`lint`と同じ指摘）が入る。字幕が分割される場面の静止画は、最も長いcueを表示する。同じlockの絵コンテが既にあれば、描き直さずにその結果を返す。lockがない場合の`preview`は毎回作り直す。
 - `render`: current/frozen lockから最終成果物を作る。`review.json`と（音声がある場合）`narration-review.json`が必要。
 - `inspect`: 成果物ディレクトリ（またはメディアファイル）を渡す。ffprobeと成果物manifestの検査結果を返す。
 - `review-frames`: 成果物ディレクトリの`video.mp4`からフレームを抽出し、タイル状のシートと`index.json`を`.json-video-work/<project-id>/final-frames/<lock-hash>/`に作る（成果物ディレクトリは変更しない）。数分かかる。
@@ -26,7 +26,7 @@
 
 ## path契約
 
-- CLIへ渡すpathと結果のpathは、ランチャーを実行したディレクトリ（作業プロジェクトのルート）を基準にしたworkspace相対POSIX pathである。ホストからそのまま参照でき、Docker内の`/workspace/...`という絶対pathは返らない。
+- CLIへ渡すpathと結果のpathは、`/workspace`へマウントした作業プロジェクトのルートを基準にしたworkspace相対POSIX pathである。ホストからそのまま参照でき、Docker内の`/workspace/...`という絶対pathは返らない。
 - `video-project.json`がサブディレクトリにある場合、`.json-video-work/`と既定の`dist/`はそのJSON所在ディレクトリを基準にする。たとえばprojectが`videos/demo/video-project.json`ならlockは`videos/demo/.json-video-work/<project-id>/project.lock.json`、既定の動画は`videos/demo/dist/<project-id>/<lock-hash>/video.mp4`である。
 - workspace外の絶対pathを結果へ含めようとしたコマンドは、container pathを公開せずpolicy errorで失敗する。
 
@@ -61,6 +61,7 @@
 |---|---|---|---|
 | `script-review.json`、`reviews/script-<n>.json` | `script-reviewer` | Design（音声生成の前） | なし（スキルの手順で必須） |
 | `narration-review.json`、`reviews/<lockHash>-narration.json` | `narration-reviewer` | Resolveの後 | レンダリング前に必須 |
+| `viewer-test.json`、`reviews/viewer-<lockHash>-<n>.json` | `first-time-viewer` | storyboardの後（`video-reviewer`の前）と、レンダリングの後 | なし（スキルの手順と完了条件で必須） |
 | `review.json`、`reviews/<lockHash>-<n>.json` | `video-reviewer` | storyboardの後 | レンダリング前に必須 |
 | `final-review.json`、`reviews/<lockHash>-final.json` | `video-reviewer` | レンダリングの後 | なし（完了条件） |
 
@@ -75,7 +76,7 @@
 ## 再現性
 
 - VOICEVOXへ接続できるのは`resolve`（音声合成と、字幕cueの重みを得る`audio_query`）、`speakers`、`speech`、`doctor`だけである。Remotion componentとmetadata計算からネットワークへアクセスしない。
-- 同じテキスト、speaker UUID、style ID、速度、音量、pitch、intonation、VOICEVOX Engine versionならデータ領域（`~/.json-video-studio`、環境変数`JSON_VIDEO_DATA_DIR`で変更可）の`cache/voicevox/`のcontent-addressed cacheをproject間で再利用する。
+- 同じテキスト、speaker UUID、style ID、速度、音量、pitch、intonation、VOICEVOX Engine versionならDockerのボリューム`json-video-studio-data`の`cache/voicevox/`のcontent-addressed cacheをproject間で再利用する。
 - current reviewは`.json-video-work/<project-id>/review.json`、各判定の不変な履歴は`reviews/<lock-hash>-<iteration>.json`へ保存する。
 - renderは常にfrozen lockで行い、hash不一致や欠落素材を検出したら失敗する。
 - render後は固定済み`project.lock.json`も成果物へ原子的に同梱する。`artifact-manifest.json`はlockを含む成果物の相対path、size、SHA-256を固定し、`inspect`は同梱lockのSchema・自己ハッシュ・project digest・`totalFrames / fps`、manifestの欠落・余分・改変を検出する。

@@ -58,7 +58,7 @@ export const pageOpacity = (
   return Math.max(0, Math.min(1, fadeIn, fadeOut));
 };
 
-const EMPHASIS_KEYS = new Set(['highlight', 'highlightRows', 'highlightColumns', 'emphasis', 'highlightLines', 'active', 'cursor']);
+const EMPHASIS_KEYS = new Set(['highlight', 'highlightRows', 'highlightColumns', 'emphasis', 'highlightLines', 'active', 'cursor', 'show', 'focus']);
 
 /**
  * Layout identity of a visual: equal keys mean the same panels appear in the
@@ -67,6 +67,19 @@ const EMPHASIS_KEYS = new Set(['highlight', 'highlightRows', 'highlightColumns',
 export const visualLayoutKey = (visual: SceneVisual): string | undefined => {
   if (visual.type === 'flow') return undefined;
   return JSON.stringify(visual, (key, value: unknown) => (EMPHASIS_KEYS.has(key) ? undefined : value));
+};
+
+/**
+ * True when two consecutive pages share type, tag and title (e.g. the same picture with a different side panel).
+ * Such a page change is a clean cut: fading the whole card out and in again reads as a flicker.
+ */
+export const sameHeading = (previous: SceneVisual | undefined, current: SceneVisual): boolean => {
+  const key = (visual: SceneVisual | undefined): string | undefined => {
+    if (!visual || !('title' in visual) || !visual.title) return undefined;
+    return JSON.stringify([visual.type, 'tag' in visual ? visual.tag : undefined, visual.title]);
+  };
+  const currentKey = key(current);
+  return currentKey !== undefined && currentKey === key(previous);
 };
 
 export const sceneContinuity = (scenes: readonly Pick<ResolvedScene, 'visual'>[]): SceneContinuity[] => {
@@ -98,6 +111,13 @@ export const DECK_FRAME = {
 } as const;
 
 export const isDeckFrame = (project: Pick<VideoProject, 'theme'>): boolean => project.theme.frame?.style === 'deck';
+
+/** board: one cream board with outlined subtitles underneath. */
+export const isBoardFrame = (project: Pick<VideoProject, 'theme'>): boolean => project.theme.frame?.style === 'board';
+export const BOARD_FRAME = {board: {left: 60, top: 52, width: 1800, height: 800}, subtitleTop: 872, subtitleWidth: 1640} as const;
+/** With characters the same board is drawn smaller, so turning them on or off never re-flows a board. */
+export const CHARACTER_FRAME = {scale: 0.82, left: 222, top: 48, subtitleTop: 786, subtitleWidth: 1180, characterWidth: 320, characterHeight: 400} as const;
+export const showsCharacters = (project: Pick<VideoProject, 'theme'>): boolean => isBoardFrame(project) && project.theme.frame?.characters === 'sides';
 
 export type DeckFooterMode = 'full' | 'progress' | 'none';
 export const deckFooterMode = (project: Pick<VideoProject, 'theme'>): DeckFooterMode => project.theme.frame?.footer ?? 'full';
@@ -138,7 +158,7 @@ export interface SubtitleCue {
 /** Characters that fit one subtitle line; wide characters count 1 and ASCII 0.5 (see estimateTextLines). */
 export const subtitleLineUnits = (project: Pick<VideoProject, 'theme'>): number => {
   const fontSize = project.theme.subtitleStyle?.fontSize ?? 48;
-  const usableWidth = isDeckFrame(project) ? DECK_FRAME.subtitleWidth - 60 : 1540 - 68;
+  const usableWidth = isDeckFrame(project) ? DECK_FRAME.subtitleWidth - 60 : showsCharacters(project) ? CHARACTER_FRAME.subtitleWidth : isBoardFrame(project) ? BOARD_FRAME.subtitleWidth : 1540 - 68;
   return Math.max(8, Math.floor(usableWidth / fontSize));
 };
 
@@ -416,6 +436,42 @@ export const shortPageWarnings = (project: VideoProject): LayoutWarning[] => {
     }
     pageStart = index + 1;
   }
+  return warnings;
+};
+
+/** A board stays up this long at most, and something on it changes at least this often. */
+export const MAX_BOARD_SECONDS = 30;
+export const MAX_STILL_SECONDS = 10;
+
+/** Pace of the boards, from the real scene lengths, and arrows drawn before the part they point at. */
+export const boardPaceWarnings = (scenes: ReadonlyArray<Pick<ResolvedScene, 'id' | 'visual' | 'durationInFrames'>>, project: Pick<VideoProject, 'canvas' | 'assets'>): LayoutWarning[] => {
+  const warnings: LayoutWarning[] = [];
+  const {fps} = project.canvas;
+  const clips = new Set(project.assets.filter((asset) => asset.type === 'video').map((asset) => asset.id));
+  const continuity = sceneContinuity(scenes as ResolvedScene[]);
+  const warn = (sceneId: string, message: string) => warnings.push({sceneId, field: 'visual', message, severity: 'warning'});
+  let board = {id: '', seconds: 0};
+  let still = {id: '', seconds: 0, show: -1};
+  scenes.forEach((scene, index) => {
+    const {visual} = scene;
+    if (visual.type !== 'board') return;
+    const seconds = scene.durationInFrames / fps;
+    const continues = continuity[index]?.fromPrevious === true;
+    const show = visual.show ?? 0;
+    board = continues ? {...board, seconds: board.seconds + seconds} : {id: scene.id, seconds};
+    still = continues && still.show === show ? {...still, seconds: still.seconds + seconds} : {id: scene.id, seconds, show};
+    if (continuity[index]?.toNext !== true && board.seconds > MAX_BOARD_SECONDS) warn(board.id, `この板は約${Math.round(board.seconds)}秒続きます（上限${MAX_BOARD_SECONDS}秒）。話の切れ目で板を分けてください`);
+    const next = scenes[index + 1]?.visual;
+    const stillEnds = continuity[index]?.toNext !== true || next?.type !== 'board' || (next.show ?? 0) !== show;
+    // A clip on the board keeps the picture moving by itself.
+    const plays = visual.rows.some((row) => row.some((part) => part.kind === 'image' && clips.has(part.assetId)));
+    if (stillEnds && !plays && still.seconds > MAX_STILL_SECONDS) warn(still.id, `画面が約${Math.round(still.seconds)}秒変わりません（目安${MAX_STILL_SECONDS}秒）。台詞に合わせて部品を足すか、板を替えるか、台詞を短くしてください`);
+    const dangling = visual.rows.some((row) => row.some((part, position) => {
+      const target = row[position + (part.kind === 'arrow' && part.direction === 'left' ? -1 : 1)];
+      return part.kind === 'arrow' && target !== undefined && (part.step ?? 0) <= show && (target.step ?? 0) > show;
+    }));
+    if (dangling) warn(scene.id, '矢印の先の部品がまだ出ていません。矢印のstepを、指す先の部品と同じにしてください');
+  });
   return warnings;
 };
 

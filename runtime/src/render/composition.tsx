@@ -9,10 +9,11 @@ import {
   useVideoConfig,
 } from 'remotion';
 import {BUNDLED_FONT_FAMILY, type ProjectLock, type RenderInput, type ResolvedScene, type SceneVisual, type Speaker, type VideoProject} from '../shared/video-types.js';
-import {NAVIGATION_BAR_HEIGHT, clampVolume, createSubtitleLayoutStyles, deckGeometry, effectiveDurationInFrames, effectiveScenes, isDeckDiagramVisual, isDeckFrame, isCoverVisual, navigationState, pageOpacity, sceneContinuity, scenePageNumbers, storyboardCellLayout, subtitleAtFrame, type SceneContinuity} from './layout.js';
+import {NAVIGATION_BAR_HEIGHT, clampVolume, createSubtitleLayoutStyles, deckGeometry, effectiveDurationInFrames, effectiveScenes, isDeckDiagramVisual, isDeckFrame, isBoardFrame, isCoverVisual, navigationState, pageOpacity, sameHeading, sceneContinuity, scenePageNumbers, storyboardCellLayout, subtitleAtFrame, type SceneContinuity} from './layout.js';
 import {NavigationBar, VisualTemplate} from './templates.js';
 import {DECK, DeckCover, DeckFooter, DeckPageHeader, DeckThumbnail, SlideTemplate, deckVariables} from './deck.js';
 import {DiagramVisualTemplate, deckTone} from './diagrams.js';
+import {BoardBody, BoardThumbnail} from './board.js';
 
 // Remotion requires an index signature for composition props. The shared contract
 // deliberately stays a closed interface, so the renderer adds it at this boundary.
@@ -26,17 +27,6 @@ const materializeAssetUrls = (assetUrls: Record<string, string>): Record<string,
     id,
     url.startsWith('remotion-static:') ? staticFile(url.slice('remotion-static:'.length)) : url,
   ]));
-
-const resolveAvatar = (
-  speaker: Speaker | undefined,
-  emotion: string | undefined,
-  mouthOpen: boolean,
-): string | undefined => {
-  if (!speaker?.avatar) return undefined;
-  if (mouthOpen && speaker.avatar.mouthOpenAssetId) return speaker.avatar.mouthOpenAssetId;
-  if (emotion && speaker.avatar.expressions?.[emotion]) return speaker.avatar.expressions[emotion];
-  return speaker.avatar.defaultAssetId;
-};
 
 const NO_CONTINUITY: SceneContinuity = {fromPrevious: false, toNext: false};
 
@@ -74,7 +64,7 @@ const DeckBody = ({scene, project, assetUrls, staticPreview, continuity, previou
           <div style={{position: 'absolute', left: card.left, top: card.top, right: card.right, bottom: card.bottom, background: '#fff', borderRadius: 14, boxShadow: '0 10px 30px rgba(0, 0, 0, 0.18)', overflow: 'hidden'}}>
             <div style={{position: 'absolute', inset: 0, opacity: fade}}>
               {scene.visual.type === 'slide'
-                ? <SlideTemplate visual={scene.visual} staticPreview={staticPreview} {...(continuity.fromPrevious && previousVisual ? {previousVisual} : {})} />
+                ? <SlideTemplate visual={scene.visual} assetUrls={assetUrls} staticPreview={staticPreview} {...(continuity.fromPrevious && previousVisual ? {previousVisual} : {})} />
                 : diagram
                 ? <div style={{position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', color: DECK.text}}>
                     <DeckPageHeader tag={diagramHeader?.tag} title={diagramHeader?.title} />
@@ -108,13 +98,11 @@ const SceneLayer = ({scene, project, assetUrls, staticPreview = false, continuit
   const speaker = resolveSpeaker(project, scene.speakerId);
   const inferredSpeakingFrames = Math.max(0, scene.durationInFrames - Math.ceil(((scene.holdAfterMs ?? 0) / 1_000) * fps));
   const speakingFrames = scene.audioDurationMs > 0 ? Math.ceil((scene.audioDurationMs / 1_000) * fps) : inferredSpeakingFrames;
-  const isSpeaking = Boolean(scene.text || scene.resolvedAudioAssetId) && frame < speakingFrames;
-  const avatarId = resolveAvatar(speaker, scene.emotion, !staticPreview && isSpeaking && frame % 10 < 4);
-  const avatarSrc = avatarId ? assetUrls[avatarId] : undefined;
   const subtitleFontSize = project.theme.subtitleStyle?.fontSize ?? 48;
   const subtitleMaxLines = project.theme.subtitleStyle?.maxLines ?? 2;
   const subtitleLayout = createSubtitleLayoutStyles(subtitleFontSize, subtitleMaxLines);
-  const fade = staticPreview ? 1 : pageOpacity(frame, scene.durationInFrames, continuity, finalScene);
+  // A page that keeps the previous heading cuts in without the entry fade.
+  const fade = staticPreview ? 1 : pageOpacity(frame, scene.durationInFrames, sameHeading(previousVisual, scene.visual) ? {...continuity, fromPrevious: true} : continuity, finalScene);
   const subtitle = subtitleAtFrame(scene, frame, staticPreview);
   const topPadding = project.navigation?.groups.length ? 70 + NAVIGATION_BAR_HEIGHT : 70;
   const audio = (
@@ -127,6 +115,16 @@ const SceneLayer = ({scene, project, assetUrls, staticPreview = false, continuit
       ) : null}
     </>
   );
+
+  if (isBoardFrame(project)) {
+    return (
+      <>
+        <BoardBody scene={scene} project={project} assetUrls={assetUrls} staticPreview={staticPreview} continuing={continuity.fromPrevious} previousVisual={previousVisual} fade={fade}
+          showSubtitle={Boolean(scene.subtitleText) && (staticPreview || continuity.toNext || frame < speakingFrames)} speaking={!staticPreview && Boolean(scene.resolvedAudioAssetId) && frame < speakingFrames} frame={frame} />
+        {audio}
+      </>
+    );
+  }
 
   if (isDeckFrame(project)) {
     return (
@@ -144,12 +142,6 @@ const SceneLayer = ({scene, project, assetUrls, staticPreview = false, continuit
       <AbsoluteFill style={{display: 'grid', placeItems: 'center', padding: `${topPadding}px 140px 190px`}}>
         <VisualTemplate visual={scene.visual} project={project} assetUrls={assetUrls} staticPreview={staticPreview} continuing={continuity.fromPrevious} {...(continuity.fromPrevious && previousVisual ? {previousVisual} : {})} />
       </AbsoluteFill>
-      {avatarSrc ? (
-        <Img
-          src={avatarSrc}
-          style={{position: 'absolute', opacity: scene.visual.type === 'flow' ? fade : 1, right: 42, bottom: 154, width: 290, height: 390, objectFit: 'contain', transform: `translateY(${!staticPreview && isSpeaking ? Math.sin(frame / 3) * 3 : 0}px)`}}
-        />
-      ) : null}
       {scene.subtitleText && (staticPreview || continuity.toNext || frame < speakingFrames) ? (
         <div style={{position: 'absolute', opacity: scene.visual.type === 'flow' ? fade : 1, left: 190, right: 190, bottom: 44, borderRadius: 18, textAlign: 'center', fontSize: subtitleFontSize, fontWeight: 800, color: project.theme.subtitleStyle?.color ?? '#fff', background: project.theme.subtitleStyle?.backgroundColor ?? 'rgba(0,0,0,.78)', textShadow: '0 3px 8px rgba(0,0,0,.8)', ...subtitleLayout.box}}>
           <div lang="ja" style={{...subtitleLayout.text, ...deckSubtitleText}}>{subtitle}</div>
@@ -171,7 +163,7 @@ export const VideoComposition = ({project, lock, assetUrls}: RemotionRenderInput
   const continuity = sceneContinuity(scenes);
   const pages = scenePageNumbers(scenes);
   const totalFrames = effectiveDurationInFrames(project, lock);
-  const deck = isDeckFrame(project);
+  const deck = isDeckFrame(project) || isBoardFrame(project);
   const sectionAudio = project.sections.flatMap((section) => {
     const assetId = section.bgmAssetId ?? project.audio?.bgmAssetId;
     if (!assetId || !resolvedAssetUrls[assetId]) return [];
@@ -206,14 +198,9 @@ export const VideoComposition = ({project, lock, assetUrls}: RemotionRenderInput
 export const ThumbnailComposition = ({project, assetUrls}: RemotionRenderInput) => {
   const resolvedAssetUrls = materializeAssetUrls(assetUrls);
   if (isDeckFrame(project)) return <DeckThumbnail project={project} assetUrls={resolvedAssetUrls} />;
+  if (isBoardFrame(project)) return <BoardThumbnail project={project} assetUrls={resolvedAssetUrls} />;
   const background = project.thumbnail.backgroundAssetId ? resolvedAssetUrls[project.thumbnail.backgroundAssetId] : undefined;
   const align = project.thumbnail.layout ?? 'center';
-  const avatars = (project.thumbnail.speakerIds ?? [])
-    .map((id) => resolveSpeaker(project, id))
-    .map((speaker) => speaker?.avatar?.defaultAssetId)
-    .filter((id): id is string => Boolean(id))
-    .map((id) => resolvedAssetUrls[id])
-    .filter((url): url is string => Boolean(url));
   return (
     <AbsoluteFill style={{fontFamily: BUNDLED_FONT_FAMILY, background: project.theme.backgroundColor, color: project.theme.foregroundColor, overflow: 'hidden'}}>
       {background ? <Img src={background} style={{width: '100%', height: '100%', objectFit: 'cover', opacity: 0.46}} /> : null}
@@ -223,9 +210,6 @@ export const ThumbnailComposition = ({project, assetUrls}: RemotionRenderInput) 
           {project.thumbnail.textLines.map((line, index) => <div key={line} style={{fontSize: index === 0 ? 105 : 82, lineHeight: 1.02, fontWeight: 950, color: index === 0 ? project.theme.accentColor : project.theme.foregroundColor, textShadow: '0 8px 30px rgba(0,0,0,.75)', marginTop: index ? 20 : 0}}>{line}</div>)}
         </div>
       </AbsoluteFill>
-      {avatars.map((url, index) => (
-        <Img key={url} src={url} style={{position: 'absolute', right: 26 + index * 190, bottom: -35, width: 280, height: 490, objectFit: 'contain', filter: 'drop-shadow(0 16px 20px rgba(0,0,0,.55))'}} />
-      ))}
     </AbsoluteFill>
   );
 };
@@ -242,7 +226,7 @@ export const StoryboardComposition = ({project, lock, assetUrls}: RemotionRender
           <div style={{width: 1920, height: 1080, left: cell.left, top: cell.top, transform: `scale(${cell.scale})`, transformOrigin: 'top left', background: project.theme.backgroundColor, color: project.theme.foregroundColor, position: 'absolute', overflow: 'hidden'}}>
             {backgroundForScene(project, scene, resolvedAssetUrls) ? <Img src={backgroundForScene(project, scene, resolvedAssetUrls)!} style={{position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.27}} /> : null}
             <SceneLayer scene={isDeckFrame(project) ? scene : {...scene, startFrame: 0}} project={project} assetUrls={resolvedAssetUrls} staticPreview totalFrames={lock.totalFrames} />
-            {isDeckFrame(project) ? null : <SceneNavigation scene={scene} project={project} totalFrames={lock.totalFrames} staticPreview />}
+            {isDeckFrame(project) || isBoardFrame(project) ? null : <SceneNavigation scene={scene} project={project} totalFrames={lock.totalFrames} staticPreview />}
           </div>
           <div style={{position: 'absolute', left: 10, top: 3, borderRadius: 8, background: 'rgba(0,0,0,.76)', color: '#fff', padding: '3px 9px', fontSize: 16}}>{index + 1}. {scene.id}</div>
         </div>
