@@ -134,7 +134,7 @@ describe('render asset isolation', () => {
     await expect(stageRenderAssets(root, project())).rejects.toMatchObject({code: 'ASSET_MIME_UNKNOWN'});
   });
 
-  it('continues to stage resolver-generated VOICEVOX WAV assets', async () => {
+  it('continues to stage resolver-generated voice WAV assets', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-voice-stage-test-'));
     temporaryDirectories.push(root);
     const value = project();
@@ -148,12 +148,12 @@ describe('render asset isolation', () => {
     await writeFile(path.join(root, voicePath), wav);
     const voiceId = 'voice:scene';
     const voice: LockedAsset = {
-      id: voiceId, type: 'voice', sourcePath: `voicevox:${cacheKey}`, resolvedPath: voicePath,
+      id: voiceId, type: 'voice', sourcePath: `irodori:${cacheKey}`, resolvedPath: voicePath,
       sha256: createHash('sha256').update(wav).digest('hex'), mime: 'audio/wav', sizeBytes: wav.length, durationMs: 1000,
       voice: {
-        provider: 'voicevox', engineVersion: '0.25.1', speakerUuid: 'speaker', speakerName: 'Speaker',
-        styleId: 1, styleName: 'Normal', speedScale: 1, volumeScale: 1, pitchScale: 0, intonationScale: 1,
-        cacheKey, textSha256: 'd'.repeat(64),
+        provider: 'irodori', engineVersion: 'test', voice: 'metan', speakerName: 'Speaker',
+        style: '', seed: 0, speedScale: 1, volumeScale: 1,
+        cacheKey, textSha256: 'd'.repeat(64), synthesisText: 'a', heard: 'a',
       },
     };
     const scenes: ProjectLock['scenes'] = [{

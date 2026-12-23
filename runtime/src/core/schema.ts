@@ -191,12 +191,16 @@ function semanticValidation(project: VideoProject): void {
   project.speakers.forEach((speaker, index) => {
     requireAsset(speaker.character?.assetId, `/speakers/${index}/character/assetId`, 'image');
     requireAsset(speaker.character?.speakingAssetId, `/speakers/${index}/character/speakingAssetId`, 'image');
+    requireAsset(speaker.voice?.referenceAssetId, `/speakers/${index}/voice/referenceAssetId`, 'audio');
+    if (speaker.voice?.voice && speaker.voice.referenceAssetId) {
+      throw new AppError('VOICE_SOURCE_CONFLICT', `Speaker ${speaker.id} takes either voice or referenceAssetId, not both.`, {category: 'schema', jsonPointer: `/speakers/${index}/voice`});
+    }
   });
   if (project.theme.frame?.characters === 'sides') {
     if (project.theme.frame.style !== 'board') throw new AppError('CHARACTERS_NEED_BOARD', 'theme.frame.characters "sides" needs theme.frame.style "board".', {category: 'schema', jsonPointer: '/theme/frame/characters'});
     if (project.speakers.length > 2) throw new AppError('TOO_MANY_CHARACTERS', 'theme.frame.characters "sides" has room for two speakers.', {category: 'schema', jsonPointer: '/speakers'});
     const missing = project.speakers.findIndex((speaker) => !speaker.character);
-    if (missing >= 0) throw new AppError('CHARACTER_MISSING', `Speaker ${project.speakers[missing]!.id} has no character picture.`, {category: 'schema', jsonPointer: `/speakers/${missing}/character`});
+    if (missing >= 0) throw new AppError('CHARACTER_MISSING', `Speaker ${project.speakers[missing]!.id} has no character picture.`, {category: 'schema', jsonPointer: `/speakers/${missing}/character`, hint: 'No pictures are bundled. Add an image asset and set character.assetId, or set theme.frame.characters to "none".'});
   }
 
   for (const [sectionIndex, section] of project.sections.entries()) {
@@ -213,7 +217,7 @@ function semanticValidation(project: VideoProject): void {
       if (scene.text && !scene.audioAssetId) {
         const speaker = project.speakers.find((item) => item.id === scene.speakerId);
         if (!speaker?.voice) {
-          throw new AppError('VOICE_REQUIRED', `Text scene ${scene.id} requires a speaker with a VOICEVOX voice.`, {
+          throw new AppError('VOICE_REQUIRED', `Text scene ${scene.id} requires a speaker with a voice.`, {
             category: 'schema',
             jsonPointer: `${base}/speakerId`,
           });

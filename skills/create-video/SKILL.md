@@ -1,7 +1,7 @@
 ---
 name: create-video
 argument-hint: "[動画の説明、または作業プロジェクト内のvideo-project.jsonのパス]"
-description: 日本語の企画、台詞、ローカル素材からvideo-project.jsonを作り、検証、VOICEVOX音声生成、storyboardレビュー、Remotionレンダー、成果物検査まで進める。JSONから解説動画、ナレーション動画、字幕付き動画、サムネイルを作りたい依頼で使う。
+description: 日本語の企画、台詞、ローカル素材からvideo-project.jsonを作り、検証、Irodori-TTS音声生成、storyboardレビュー、Remotionレンダー、成果物検査まで進める。JSONから解説動画、ナレーション動画、字幕付き動画、サムネイルを作りたい依頼で使う。
 ---
 
 # JSON Video Studio create-video
@@ -31,13 +31,13 @@ $ARGUMENTS
 |---|---|---|
 | 1 | `docker version` | Dockerが動いているかを見る |
 | 2 | `docker build --tag json-video-studio --file "<root>/runtime/Dockerfile" "<root>"` | 動画を作る環境を、プラグインの中身から組み立てる |
-| 3 | `docker compose --file "<root>/runtime/compose.yml" up --detach` | 声を作るソフト（VOICEVOX）を起動する |
+| 3 | `docker compose --file "<root>/runtime/compose.yml" up --build --detach` | 声を作るソフト（Irodori-TTS）を組み立てて起動する。既定の声の見本は、初回にこの中でVOICEVOXから作る |
 | 4 | `docker run --rm --network json-video-studio json-video-studio doctor` | 全部がそろったかを確かめる |
 
 - 1が失敗したら、Docker Desktop（LinuxはDocker EngineとCompose v2）を入れて起動してもらうよう頼み、そこで待つ。ほかの方法で代わりをしない。
 - 初回の2と3は、必要なソフトをダウンロードするので時間がかかる。始める前に、そのことを伝える。シェルの制限時間を延ばすか、バックグラウンドで実行する。2回目からは、変わった部分だけを作る。プラグインを更新したときも、2で新しくなる。
 - 2がネットワークの不通で失敗しても、前に作った環境があれば（`docker image inspect json-video-studio`が成功する）、古い可能性を伝えて続けてよい。
-- 4でVOICEVOXだけが失敗したら、起動の途中である。少し待って、4をもう一度実行する。1分ほど待っても失敗するなら、`docker logs json-video-studio-voicevox`を見て原因を伝える。
+- 4でIrodori-TTSだけが失敗したら、起動の途中である。少し待って、4をもう一度実行する。1分ほど待っても失敗するなら、`docker logs json-video-studio-irodori`を見て原因を伝える。
 
 ### CLI
 
@@ -51,12 +51,12 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 
 | コマンド | 内容 |
 |---|---|
-| `<json-video> doctor` | Docker内の実行環境とVOICEVOXの確認 |
+| `<json-video> doctor` | Docker内の実行環境とIrodori-TTSの確認 |
 | `<json-video> init <project> [--id <id>] [--title <title>]` | 最小の`video-project.json`を作る（既存パスは上書きしない） |
 | `<json-video> validate <project>` | Schemaとsemantic検証。`projectId`・`digest`・`lockState`（missing/current/stale）を返す |
 | `<json-video> lint <project>` | 機械が判定できる品質上の助言 |
-| `<json-video> speakers` | VOICEVOXの話者とstyle |
-| `<json-video> speech --text <text> --speaker-uuid <uuid> --style-id <id> [--speed <n>]` | projectなしで一文を合成し、WAVのパスと`kana`を返す |
+| `<json-video> speakers` | 既定の声（`zundamon`・`metan`・`tsumugi`） |
+| `<json-video> speech --text <text> [--voice <voice>] [--style <話し方>] [--seed <n>] [--speed <n>]` | projectなしで一文を合成し、WAVのパスと`heard`（音声から聞き取った音素）を返す |
 | `<json-video> resolve <project> [--dry-run]` | 素材検査・音声生成・lock作成 |
 | `<json-video> storyboard <project>` | 各sceneの静止画・contact sheet・サムネイル候補 |
 | `<json-video> render <project>` | 最終成果物（レビュー記録が必要） |
@@ -65,7 +65,7 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 
 - 結果は標準出力のJSON、進捗は標準エラー、失敗は標準エラーの構造化エラー（`code`・`message`・`jsonPointer`・`hint`）と0以外の終了コードで返る。
 - `resolve`・`storyboard`・`render`・`review-frames`は数分かかることがある。シェルの制限時間を延ばすか、バックグラウンドで実行して終了を待つ。途中で止めた場合は同じコマンドを再実行する。
-- ホストでNode.js・Remotion・Chromium・FFmpegを起動したり、依存パッケージをインストールしたりしない。CLIが環境やVOICEVOXの不足で失敗した場合は、上の「準備」をやり直し、ホスト実行で代替しない。
+- ホストでNode.js・Remotion・Chromium・FFmpegを起動したり、依存パッケージをインストールしたりしない。CLIが環境やIrodori-TTSの不足で失敗した場合は、上の「準備」をやり直し、ホスト実行で代替しない。
 
 ## 担当への委任
 
@@ -100,7 +100,7 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 3. render jobが`succeeded`である。
 4. `inspect`が同梱`project.lock.json`のSchema・自己ハッシュ・project digest・`totalFrames / fps`と、解像度1920×1080、30fps、H.264/AAC、yuv420p、音声・尺・必須成果物を確認している。
 5. `project.lock.json`、`credits.txt`、`render-report.json`が成果物manifestに含まれている。
-6. VOICEVOX音声がある場合、current lockの`narration-review.json`で全音声の合成原稿・生成かな・WAV hashを確認している。波形一致・音量・同期だけを読みのレビューの代わりにしない。
+6. 合成音声がある場合、current lockの`narration-review.json`で全音声の合成原稿・聞き取った音素（`heard`）・WAV hashを確認している。波形一致・音量・同期だけを読みのレビューの代わりにしない。
 7. 完成MP4のフレーム（全scene、ページ切替、字幕切替、動きのある場面、640px縮小）を別agentが確認し、`final-review.json`がある。静止画レビューだけでアニメーションの滑らかさや音声を合格にしない。
 8. 題材を知らない視聴者役（`first-time-viewer`、立場の違う3人以上）が、絵コンテと完成動画の両方で全員`pass`を出している（題材が合わないだけの人の扱いは、視聴者役の手順のとおり）。見終わって言えた内容が`brief.coreMessage`と一致している。
 9. 確認していないこと（聴感、動きの滑らかさなど）を最終報告で「未確認」と明記している。視聴者役はAIによる見立てであり、実際の視聴者の評価（視聴維持率、高評価）ではないことも明記する。`inspect`が通ったことを、動画として良いことの根拠にしない。
@@ -140,8 +140,11 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 4. `viewerBenefit`を内部の名前なしで1文にできないうちは、先へ進まない。題材の資料を読み直すか、利用者に確認する。
 5. 利用者が指定していない項目は、依頼文と素材から合理的に補って記入する。質問は、利用者にしか決められず、間違えると作り直しになる項目（対象者が読み取れない、題材の事実が分からない等）だけを1回にまとめる。補った項目は最終報告で示す。
 6. ナレーションの人数を決める。**既定は1人。** 利用者が「2人で」「掛け合いで」「対話で」などと指定したときだけ2人にする（`brief.narration`に`single`か`dual`を書く）。人数は途中でも利用者の指示で切り替えられる。切り替えるときは、話者を足し引きするだけでなく台詞を書き直す（[解説動画の原則](references/explainer-principles.md)の8章）。
-   - キャラクターの表示は人数とは別に決める。**既定は出さない。** 利用者が「キャラクターを出して」などと指定したときだけ、左右に立たせる（`brief.characters`に`none`か`sides`を書く）。使う絵は利用者の好みに合わせる。やり方は`references/visual-guidelines.md`の「キャラクター」。
-7. 続けて、目標尺、話者（`speakers`の候補から選び、名前・style・利用規約の確認が必要なことを提示）、ローカル素材と権利、色・サムネイル文言を決める。
+   - キャラクターの表示は人数とは別に決める。**既定は出さない。** 利用者が「キャラクターを出して」などと指定したときだけ、話している人の顔を字幕の横に小さく出す（`brief.characters`に`none`か`sides`を書く）。絵の指定がなければ、声と同じキャラクター（ずんだもん・四国めたん・春日部つむぎ）を出す。絵は同梱していないので、手元になければ、この段階で入手先を案内する。やり方は`references/visual-guidelines.md`の「キャラクター」。
+7. 続けて、目標尺、話者、ローカル素材と権利、色・サムネイル文言を決める。
+   - 声の指定がなければ、1人なら`zundamon`、2人なら説明役を`metan`、聞き手を`zundamon`にする。`tsumugi`は、明るくくだけた案内役が合う題材で使う。口調も声に合わせる（ずんだもんは「〜のだ」「〜なのだ」、めたんは「〜わ」「〜よ」、つむぎは「〜だよ」「〜だね」）。口調の指定があれば従う。
+   - 利用者が自分の声などを指定したら、録音（1人の声、雑音なし、10秒〜2分）を`assets`に`audio`として入れ、`speakers[].voice.referenceAssetId`に指定する。声の本人の同意がない録音は使わない。
+   - 声と絵には、東北ずん子・ずんだもんプロジェクトと春日部つむぎの規約がかかる。`credits.txt`の表記を概要欄などに載せること、営利目的なら先に各規約を確かめることを、利用者に伝える。
 8. 作業ファイルを書く前に、同じディレクトリの別原稿と `meta.id` が重複していないことを確認する。`.json-video-work/<project-id>/source.json` がある場合、`file` が原稿ファイル名と異なれば作業を停止する。新規制作では原稿ごとに専用ディレクトリを使う。`.json-video-work/<project-id>/request.json`へ保存する。`lint`は`brief`の未記入を指摘する。
 
 既定値は`youtube-1080p`、30fps、同梱固定フォント`Noto Sans CJK JP`、comfortable spacing、字幕2行、未知権利不許可、最大10分。別フォントは指定しない。画面の型は、指定がなければ`theme.frame.style: "board"`（1枚の板に少しだけ描き、説明は声でする型）にする。資料・規程を読ませる動画だけ`deck`を使う。目標尺は、指定がなければ5〜8分（章は4〜6つ、1章1分前後）。告知や1つの操作だけの説明なら1〜3分にする。
@@ -227,7 +230,7 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 2. `scenePlan.form`に従い、`references/visual-guidelines.md`からvisualを選ぶ。資料・規程・研修の解説では、`theme.frame.style: "deck"`と`slide`で関連内容を1ページにまとめる。見本資料が与えられたら、その配色・ロゴ・文字配置を作業プロジェクトの`palette`・`assets`で再現する。原典（規程など）がある場合は、条文を`text`ブロックに原文どおり引用し、金額表は`table`にする。レイアウト・scene JSONだけの依頼もこの手順で扱う。
 3. sceneは次のいずれか1方式だけを使う。
    - ユーザー音声: `audioAssetId`。`durationMs`を書かない
-   - VOICEVOX: `speakerId`と`text`。`audioAssetId`と`durationMs`を書かない
+   - 合成音声: `speakerId`と`text`。話者の`voice`は`{"provider": "irodori", "voice": "zundamon"}`の形で書く。`audioAssetId`と`durationMs`を書かない
    - 無音: `durationMs`。`speakerId`と`audioAssetId`を書かない
 4. 字幕:
    - 字幕は`theme.subtitleStyle.fontSize`を40以上にする（幅640pxで約13px）。長い台詞を小さい文字で1行に押し込まない。
@@ -235,7 +238,8 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
    - 強調が変わる位置がsceneの切れ目である。1つのsceneの中で、話題が次の強調対象へ移らないようにする。
 5. 読み:
    - 略語・製品名・人名・数字・単位の読みを先に棚卸しする。画面表示は`text`/`subtitle`に残し、共通語は`pronunciations: [{term: "JSON", reading: "ジェーソン"}]`、文脈依存の発話はsceneの`speechText`で指定する。`speechText`は辞書より優先される完全な発話原稿なので、必要な読みをすべて含める。
-   - 辞書は、エンジンが誤読した語だけに登録する。英数字を含む語はカタカナ、漢字の語はひらがなで登録する。漢字語をカタカナにすると未知語扱いでアクセント句が割れ、ひらがなの語が助詞と隣接すると助詞の読みが崩れる。複合語は長い語を短い語より先に置く。読みの候補は、resolve前に`speech`の`kana`で一文ずつ試せる。
+   - 辞書は、誤読した語だけに登録する。英数字を含む語はカタカナ、漢字の語はひらがなで登録する。読みの候補は、resolve前に`speech`の`heard`で一文ずつ試せる。
+   - 読みは合っているのに、発音が不明瞭、語が抜ける、抑揚が不自然なときは、話者の`voice.seed`を変えて録り直す。話し方は`voice.style`に言葉で書ける。`[`と`]`、`<`と`>`は話し方の指示として扱われるので、読ませる文には書かない。
    - 利用者しか知らない読みは、仮の読みで進めてよいが、最終報告で必ず確認を求める。
 6. 更新前に原稿を読み直し、利用者が加えた変更を保持して編集する。
 
@@ -249,15 +253,15 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 
 ## S5. Resolve
 
-1. 先に`resolve --dry-run`を行い、VOICEVOX呼び出し件数、cache hit、推定尺、権利警告を確認する。
+1. 先に`resolve --dry-run`を行い、音声合成の件数（`speechCalls`）、cache hit、推定尺、権利警告を確認する。
 2. 問題がなければ`resolve`を実行する。
 3. 結果ごとに処理する。
    - 成功: lock hash、totalFrames、warningsをrequest記録へ保存してReviewへ
    - 失敗: 構造化エラーの`jsonPointer`と`hint`を使って修正し、Validateから再開
    - 途中で止まった: 同じコマンドを再実行する（生成済みの音声はcacheから再利用される）
-4. 生成した音声のSHA-256、時間、VOICEVOX versionがlockへ入っていることを確認する。
-5. 各`lock.assets[].voice.synthesisText`と`kana`を確認し、**全台詞を頭から通して読み、**意図した読みと照合する。略語・固有名詞・数値だけでなく、ふつうの動詞や複合語も、活用や前後の語によって誤読される。誤読は、レビューへ出す前に直す。警告された未指定略語は、kanaで読みを確かめる。正しく読まれているなら、その場面の`speechText`に台詞と同じ文を書けば警告は消える。辞書に入れると、かえって不自然に区切れることがある。
-6. 分割された字幕は`lock.scenes[].subtitleCues`に入る。切替時刻は文ごとの発話長からの比例配分であり、音素単位の厳密な一致ではない。
+4. 生成した音声のSHA-256、時間、Irodori-TTSの版がlockへ入っていることを確認する。
+5. 各`lock.assets[].voice.synthesisText`と`heard`（できた音声から機械が聞き取った音素。文ごとに` / `で区切る）を確認し、**全台詞を頭から通して読み、**意図した読みと照合する。略語・固有名詞・数値だけでなく、ふつうの動詞や複合語も、活用や前後の語によって誤読される。誤読は、レビューへ出す前に直す。語の抜け、繰り返し、文末の欠けもここで見つける。`heard`には聞き取りの誤りも混ざるので、食い違いが1〜2音なら`speech`で同じ文を聞き直し、同じ所がまた違えば誤読として直す。警告された未指定略語も`heard`で確かめる。正しく読まれているなら、その場面の`speechText`に台詞と同じ文を書けば警告は消える。
+6. 分割された字幕は`lock.scenes[].subtitleCues`に入る。文の頭は音声の文の切れ目に合う。1文を途中で分けた所だけは、文字数からの推定である。
 
 ## S6. Review
 

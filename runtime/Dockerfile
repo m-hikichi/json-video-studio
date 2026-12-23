@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     JSON_VIDEO_SCHEMA_PATH=/app/schemas/video-project.schema.json \
     JSON_VIDEO_WORKSPACE_ROOT=/workspace \
     JSON_VIDEO_DATA_ROOT=/data \
-    JSON_VIDEO_VOICEVOX_URL=http://voicevox:50021 \
+    JSON_VIDEO_IRODORI_URL=http://irodori:8080 \
     CHROME_BIN=/usr/bin/chromium
 
 RUN apt-get update \

@@ -31,7 +31,7 @@ export const MIN_SUBTITLE_FONT_SIZE = 40;
 export const MIN_CODE_FONT_SIZE = 32;
 /** Videos at least this long open with a title page; a short clip or a single-message spot may start directly. */
 export const MIN_SECONDS_FOR_TITLE = 30;
-/** Above this VOICEVOX speedScale the narration is shortened by talking faster rather than by saying less. */
+/** Above this speedScale the narration is shortened by talking faster rather than by saying less. */
 export const MAX_SPEED_SCALE = 1.15;
 /** A page whose only change for this many scenes is the emphasis reads as one static picture. */
 export const MAX_EMPHASIS_ONLY_SCENES = 6;

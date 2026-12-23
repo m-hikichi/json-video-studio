@@ -103,13 +103,12 @@ program.command('review-frames')
   });
 
 program.command('speakers')
-  .description('list the VOICEVOX speakers and styles (speakerUuid, styleId)')
+  .description('list the bundled Irodori-TTS voices')
   .action(async (_local: unknown, command: Command) => {
     print(await runtime(globalOptions(command)).listSpeakers());
   });
 
-const UUID = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/u;
-/** Parse an optional numeric option and keep it inside the range VOICEVOX accepts. */
+/** Parse an optional numeric option and keep it inside the range the schema accepts. */
 function scale(name: string, value: string | undefined, minimum: number, maximum: number): number | undefined {
   if (value === undefined) return undefined;
   const parsed = Number(value);
@@ -120,27 +119,25 @@ function scale(name: string, value: string | undefined, minimum: number, maximum
 }
 
 program.command('speech')
-  .description('synthesize one utterance without a project; prints the WAV path, the Engine kana reading and the duration')
+  .description('synthesize one utterance without a project; prints the WAV path, the phonemes heard in the audio and the duration')
   .requiredOption('--text <text>', 'exact synthesis text (no pronunciation dictionary is applied)')
-  .requiredOption('--speaker-uuid <uuid>', 'VOICEVOX speaker UUID')
-  .requiredOption('--style-id <id>', 'VOICEVOX style id')
-  .option('--speed <scale>', 'speedScale, 0.5 to 2')
+  .option('--voice <voice>', 'zundamon (default), metan or tsumugi')
+  .option('--style <text>', 'delivery in words')
+  .option('--seed <number>', 'another seed gives another take')
+  .option('--speed <scale>', 'speedScale, 0.5 to 1.4')
   .option('--volume <scale>', 'volumeScale, 0 to 2')
-  .option('--pitch <scale>', 'pitchScale, -0.15 to 0.15')
-  .option('--intonation <scale>', 'intonationScale, 0 to 2')
-  .action(async (local: {text: string; speakerUuid: string; styleId: string; speed?: string; volume?: string; pitch?: string; intonation?: string}, command: Command) => {
-    const styleId = Number(local.styleId);
-    if (!local.text.trim() || local.text.length > 2000 || !UUID.test(local.speakerUuid) || !Number.isInteger(styleId) || styleId < 0) {
-      throw new AppError('SPEECH_INPUT_INVALID', '--text (1 to 2000 characters), --speaker-uuid (UUID) and --style-id (integer >= 0) are required.', {category: 'schema'});
+  .action(async (local: {text: string; voice?: string; style?: string; seed?: string; speed?: string; volume?: string}, command: Command) => {
+    const seed = scale('seed', local.seed, 0, 2147483647);
+    if (!local.text.trim() || local.text.length > 2000 || (local.style?.length ?? 0) > 200 || (seed !== undefined && !Number.isInteger(seed))) {
+      throw new AppError('SPEECH_INPUT_INVALID', '--text takes 1 to 2000 characters, --style up to 200 and --seed an integer.', {category: 'schema'});
     }
     print(await runtime(globalOptions(command)).synthesizeSpeech({
       text: local.text,
-      speakerUuid: local.speakerUuid,
-      styleId,
-      speedScale: scale('speed', local.speed, 0.5, 2),
+      voice: local.voice,
+      style: local.style || undefined,
+      seed,
+      speedScale: scale('speed', local.speed, 0.5, 1.4),
       volumeScale: scale('volume', local.volume, 0, 2),
-      pitchScale: scale('pitch', local.pitch, -0.15, 0.15),
-      intonationScale: scale('intonation', local.intonation, 0, 2),
     }));
   });
 
@@ -154,7 +151,7 @@ program.command('resolve')
       projectPath,
       workspaceRoot: workspace(options),
       dryRun: local.dryRun ?? false,
-      cacheRoot: resolve(process.env.JSON_VIDEO_DATA_ROOT ?? resolve(workspace(options), '.json-video-work'), 'cache', 'voicevox'),
+      cacheRoot: resolve(process.env.JSON_VIDEO_DATA_ROOT ?? resolve(workspace(options), '.json-video-work'), 'cache', 'irodori'),
       ...(options.schema === undefined ? {} : {schemaPath: options.schema}),
       onProgress: progress,
     });

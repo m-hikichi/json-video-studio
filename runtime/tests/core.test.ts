@@ -1,12 +1,11 @@
 import {mkdtemp, readFile, rm, symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it} from 'vitest';
 import type {VideoProject} from '../src/shared/video-types.js';
 import {atomicWrite, resolveInside} from '../src/core/fs-safe.js';
 import {claimProjectDirectory, projectIdFromPath, ProjectService} from '../src/core/project.js';
 import {clearSchemaCacheForTests, validateProject} from '../src/core/schema.js';
-import {VoicevoxClient} from '../src/core/voicevox.js';
 
 const roots: string[] = [];
 const schemaPath = resolve(import.meta.dirname, '../../schemas/video-project.schema.json');
@@ -23,7 +22,6 @@ async function minimal(): Promise<VideoProject> {
 }
 
 afterEach(async () => {
-  vi.unstubAllGlobals();
   clearSchemaCacheForTests();
   await Promise.all(roots.splice(0).map((root) => rm(root, {recursive: true, force: true})));
 });
@@ -65,25 +63,5 @@ describe('core project contract', () => {
     await symlink(outside, resolve(root, '.json-video-work'), process.platform === 'win32' ? 'junction' : 'dir');
     const projects = new ProjectService({workspaceRoot: root, schemaPath});
     await expect(projects.create('video-project.json', await minimal())).rejects.toMatchObject({code: 'SYMLINK_ESCAPE'});
-  });
-});
-
-describe('VOICEVOX client boundary', () => {
-  it('allows only local endpoints and caches metadata requests', async () => {
-    const root = await temporaryRoot();
-    expect(() => new VoicevoxClient({baseUrl: 'https://example.com', cacheRoot: root, workspaceRoot: root}))
-      .toThrowError(expect.objectContaining({code: 'VOICEVOX_URL_REJECTED'}));
-    const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.endsWith('/version')) return new Response(JSON.stringify('test-1'), {status: 200});
-      return new Response(JSON.stringify([{speaker_uuid: 'uuid', name: 'test', styles: [{id: 1, name: 'normal'}]}]), {status: 200});
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const client = new VoicevoxClient({baseUrl: 'http://127.0.0.1:50021', cacheRoot: root, workspaceRoot: root});
-    await client.version();
-    await client.version();
-    await client.speakers();
-    await client.speakers();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

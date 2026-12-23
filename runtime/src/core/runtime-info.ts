@@ -2,7 +2,7 @@ import {VERSION as REMOTION_VERSION} from 'remotion/version';
 import {BUNDLED_FONT_FAMILY, type ProjectLock} from '../shared/video-types.js';
 import {toolVersion} from './media.js';
 
-export async function collectRuntimeVersions(voicevox?: string): Promise<ProjectLock['runtime']> {
+export async function collectRuntimeVersions(irodori?: string): Promise<ProjectLock['runtime']> {
   const chromeCommand = process.env.CHROME_BIN ?? process.env.REMOTION_BROWSER_EXECUTABLE ?? 'chromium';
   const [ffmpeg, chrome, font] = await Promise.all([
     toolVersion(process.env.FFMPEG_PATH ?? 'ffmpeg'),
@@ -15,7 +15,7 @@ export async function collectRuntimeVersions(voicevox?: string): Promise<Project
     ffmpeg,
     chrome,
     font,
-    ...(voicevox === undefined ? {} : {voicevox}),
+    ...(irodori === undefined ? {} : {irodori}),
   };
 }
 

@@ -28,7 +28,7 @@ describe('render review gate', () => {
     const review = {projectId: project.meta.id, lockHash: resolved.lock.lockHash, status: 'pass'};
     await writeFile(path.join(folder, 'review.json'), JSON.stringify({...review, iteration: 1, gates: passingReviewGates(), issues: []}));
     await writeFile(path.join(folder, 'narration-review.json'), JSON.stringify({
-      ...review, method: 'engine-kana', listeningPerformed: false, unresolvedReadings: [], evidence: [],
+      ...review, method: 'recognized-phonemes', listeningPerformed: false, unresolvedReadings: [], evidence: [],
     }));
     const board = path.join(folder, 'storyboard', review.lockHash);
     await mkdir(board, {recursive: true});

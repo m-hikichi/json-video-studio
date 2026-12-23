@@ -288,7 +288,7 @@
           ]
         },
         "characters": {
-          "description": "board only. sides: the speakers' characters stand at the lower left (first speaker) and lower right (second speaker) and the board shrinks to make room. none (default): no characters.",
+          "description": "board only. sides: the talking speaker's face appears beside the subtitle (first speaker left, second right), and everyone stands on title and outro scenes and the thumbnail. none (default): no characters.",
           "enum": [
             "none",
             "sides"
@@ -388,42 +388,44 @@
         }
       }
     },
-    "voicevoxVoice": {
+    "irodoriVoice": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "provider",
-        "speakerUuid",
-        "styleId"
+        "provider"
       ],
       "properties": {
         "provider": {
-          "const": "voicevox"
+          "const": "irodori"
         },
-        "speakerUuid": {
+        "voice": {
+          "description": "Bundled voice: zundamon (default), metan or tsumugi. Not combined with referenceAssetId.",
           "type": "string",
-          "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
         },
-        "styleId": {
+        "referenceAssetId": {
+          "description": "Audio asset whose voice is imitated instead of a bundled voice. Only with the consent of the person speaking.",
+          "$ref": "#/$defs/identifier"
+        },
+        "style": {
+          "description": "Delivery in words, for example: 落ち着いた、はきはきした話し方。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "seed": {
+          "description": "Another seed gives another take of the same line. Default 0.",
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 2147483647
         },
         "speedScale": {
+          "description": "Above 1.2 the model may drop the end of a sentence.",
           "type": "number",
           "minimum": 0.5,
-          "maximum": 2
+          "maximum": 1.4
         },
         "volumeScale": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 2
-        },
-        "pitchScale": {
-          "type": "number",
-          "minimum": -0.15,
-          "maximum": 0.15
-        },
-        "intonationScale": {
           "type": "number",
           "minimum": 0,
           "maximum": 2
@@ -447,7 +449,7 @@
           "maxLength": 80
         },
         "voice": {
-          "$ref": "#/$defs/voicevoxVoice"
+          "$ref": "#/$defs/irodoriVoice"
         },
         "volume": {
           "type": "number",
@@ -1626,7 +1628,7 @@
           }
         },
         {
-          "description": "VOICEVOX generates audio from a speaker and text.",
+          "description": "Irodori-TTS generates audio from a speaker and text.",
           "properties": {
             "speakerId": {
               "$ref": "#/$defs/identifier"

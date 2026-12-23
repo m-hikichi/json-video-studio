@@ -129,10 +129,10 @@ const assertGeneratedVoiceBinding = (project: VideoProject, lock: ProjectLock, l
   if (
     !matchingScene
     || locked.id !== `voice:${matchingScene.id}`
-    || locked.sourcePath !== `voicevox:${locked.voice.cacheKey}`
+    || locked.sourcePath !== `irodori:${locked.voice.cacheKey}`
     || locked.resolvedPath.replaceAll('\\', '/') !== expectedPath
   ) {
-    throw new AppError('LOCK_VOICE_BINDING_MISMATCH', `VOICEVOX lock素材の由来が不正です: ${locked.id}`, {category: 'policy'});
+    throw new AppError('LOCK_VOICE_BINDING_MISMATCH', `音声lock素材の由来が不正です: ${locked.id}`, {category: 'policy'});
   }
   assertAllowedExtension(locked.resolvedPath, 'voice', locked.id);
 };

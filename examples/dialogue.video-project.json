@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0.0",
   "meta": {
-    "id": "voicevox-dialogue",
+    "id": "narrated-sample",
     "title": "JSON動画の仕組み",
-    "description": "VOICEVOX発話と複数テンプレートを確認するサンプルです。",
+    "description": "Irodori-TTSの発話と複数テンプレートを確認するサンプルです。",
     "language": "ja-JP"
   },
   "canvas": {
@@ -29,11 +29,8 @@
       "id": "narrator",
       "displayName": "四国めたん",
       "voice": {
-        "provider": "voicevox",
-        "speakerUuid": "7ffcb7ce-00ec-4bdc-82cd-45a8889e43ff",
-        "styleId": 2,
-        "speedScale": 1.05,
-        "volumeScale": 1
+        "provider": "irodori",
+        "voice": "metan"
       }
     }
   ],
@@ -63,7 +60,7 @@
             "title": "再現可能な4段階",
             "items": [
               "Schemaで入力を検証",
-              "VOICEVOXで発話音声を生成",
+              "Irodori-TTSで発話音声を生成",
               "storyboardを目視確認",
               "固定lockからMP4をレンダー"
             ]

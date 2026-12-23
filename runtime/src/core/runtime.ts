@@ -1,11 +1,11 @@
 import {dirname, isAbsolute, posix, relative, resolve, sep, win32} from 'node:path';
 import {lintBrief, lintProject} from './lint.js';
 import {readFile, realpath} from 'node:fs/promises';
-import type {Speaker, VoicevoxVoice} from '../shared/video-types.js';
+import type {IrodoriVoice, Speaker} from '../shared/video-types.js';
 import {atomicWrite, digestFile, ensureSafeDirectory, relativePortable, readJson, resolveInside} from './fs-safe.js';
 import {AppError} from './errors.js';
 import {ProjectService} from './project.js';
-import {VoicevoxClient} from './voicevox.js';
+import {IrodoriClient, VOICE_NAMES} from './irodori.js';
 import {inspectArtifactOutput, inspectOutput} from '../render/api.js';
 import {extractReviewFrames} from './review-frames.js';
 
@@ -18,12 +18,11 @@ export interface RuntimeOptions {
 export interface SpeechRequest {
   /** Exact synthesis text, i.e. what a scene's speechText or dictionary-expanded text would be. */
   text: string;
-  speakerUuid: string;
-  styleId: number;
+  voice?: string | undefined;
+  style?: string | undefined;
+  seed?: number | undefined;
   speedScale?: number | undefined;
   volumeScale?: number | undefined;
-  pitchScale?: number | undefined;
-  intonationScale?: number | undefined;
 }
 
 const SPEECH_PREVIEW_DIRECTORY = '.json-video-work/speech';
@@ -158,16 +157,9 @@ export class RuntimeService {
   }
 
   async listSpeakers(signal?: AbortSignal) {
-    const client = this.voicevox();
-    const [engineVersion, speakers] = await Promise.all([client.version(signal), client.speakers(signal)]);
-    return {
-      engineVersion,
-      speakers: speakers.map((speaker) => ({
-        speakerUuid: speaker.speaker_uuid,
-        name: speaker.name,
-        styles: speaker.styles.map(({id, name}) => ({id, name})),
-      })),
-    };
+    const {version, voices} = await this.irodori().voices(signal);
+    // Voices named by a hash belong to the reference audio of one project.
+    return {engineVersion: version, speakers: voices.filter((voice) => VOICE_NAMES[voice]).map((voice) => ({voice, name: VOICE_NAMES[voice]}))};
   }
 
   /**
@@ -175,17 +167,16 @@ export class RuntimeService {
    * the same text and voice parameters are a cache hit in a later resolve.
    */
   async synthesizeSpeech(request: SpeechRequest, signal?: AbortSignal) {
-    const voice: VoicevoxVoice = {
-      provider: 'voicevox',
-      speakerUuid: request.speakerUuid,
-      styleId: request.styleId,
+    const voice: IrodoriVoice = {
+      provider: 'irodori',
+      ...(request.voice === undefined ? {} : {voice: request.voice}),
+      ...(request.style === undefined ? {} : {style: request.style}),
+      ...(request.seed === undefined ? {} : {seed: request.seed}),
       ...(request.speedScale === undefined ? {} : {speedScale: request.speedScale}),
       ...(request.volumeScale === undefined ? {} : {volumeScale: request.volumeScale}),
-      ...(request.pitchScale === undefined ? {} : {pitchScale: request.pitchScale}),
-      ...(request.intonationScale === undefined ? {} : {intonationScale: request.intonationScale}),
     };
     const speaker: Speaker = {id: 'speech', displayName: 'speech', voice};
-    const synthesized = await this.voicevox().synthesize(request.text, speaker, signal);
+    const synthesized = await this.irodori().synthesize(request.text, speaker, signal);
     // The cache may live outside the workspace (plugin data), so the WAV is
     // copied to a workspace path the caller can open.
     const directory = await ensureSafeDirectory(this.workspaceRoot, SPEECH_PREVIEW_DIRECTORY);
@@ -197,12 +188,12 @@ export class RuntimeService {
       // Not materialized yet.
     }
     if (!materialized) await atomicWrite(target, await readFile(synthesized.path), {overwrite: true});
-    // Built by hand instead of portableResult: the text and kana are free-form
-    // strings that must never be interpreted as paths.
+    // Built by hand instead of portableResult: the text is a free-form string
+    // that must never be interpreted as a path.
     return {
       audioPath: `${SPEECH_PREVIEW_DIRECTORY}/${synthesized.cacheKey}.wav`,
       synthesisText: request.text,
-      kana: synthesized.kana ?? null,
+      heard: synthesized.sentences.map((sentence) => sentence.heard).join(' / '),
       durationMs: synthesized.durationMs,
       cacheHit: synthesized.cacheHit,
       cacheKey: synthesized.cacheKey,
@@ -210,7 +201,6 @@ export class RuntimeService {
       sizeBytes: synthesized.sizeBytes,
       engineVersion: synthesized.engineVersion,
       speakerName: synthesized.speakerName,
-      styleName: synthesized.styleName,
     };
   }
 
@@ -219,11 +209,11 @@ export class RuntimeService {
   }
 
   private get voiceCacheRoot(): string {
-    return resolve(this.dataRoot, 'cache', 'voicevox');
+    return resolve(this.dataRoot, 'cache', 'irodori');
   }
 
-  private voicevox(): VoicevoxClient {
-    return new VoicevoxClient({cacheRoot: this.voiceCacheRoot, workspaceRoot: this.workspaceRoot});
+  private irodori(): IrodoriClient {
+    return new IrodoriClient({cacheRoot: this.voiceCacheRoot, workspaceRoot: this.workspaceRoot});
   }
 
 }

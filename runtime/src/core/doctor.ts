@@ -3,6 +3,7 @@ import {resolve} from 'node:path';
 import {VERSION as REMOTION_VERSION} from 'remotion/version';
 import {BUNDLED_FONT_FAMILY} from '../shared/video-types.js';
 import {lockValidator, projectValidator, resolveSchemaPath} from './schema.js';
+import {irodoriUrl, VOICE_NAMES} from './irodori.js';
 import {toolVersion} from './media.js';
 
 export interface DoctorCheck {
@@ -20,7 +21,6 @@ export interface DoctorReport {
 
 export interface DoctorOptions {
   schemaPath?: string;
-  voicevoxUrl?: string;
   workspaceRoot?: string;
   dataRoot?: string;
 }
@@ -46,16 +46,7 @@ async function assertWritable(root: string): Promise<string> {
   }
 }
 
-function approvedVoicevoxUrl(value: string): URL {
-  const parsed = new URL(value);
-  if (parsed.protocol !== 'http:' || !['voicevox', 'localhost', '127.0.0.1', '::1', 'host.docker.internal'].includes(parsed.hostname)) {
-    throw new Error('VOICEVOX URL must point to an approved local host.');
-  }
-  return parsed;
-}
-
 export async function doctor(options: DoctorOptions = {}): Promise<DoctorReport> {
-  const voicevoxUrl = (options.voicevoxUrl ?? process.env.VOICEVOX_URL ?? process.env.JSON_VIDEO_VOICEVOX_URL ?? 'http://voicevox:50021').replace(/\/$/u, '');
   const workspaceRoot = resolve(options.workspaceRoot ?? process.env.JSON_VIDEO_WORKSPACE_ROOT ?? process.cwd());
   const dataRoot = resolve(options.dataRoot ?? process.env.JSON_VIDEO_DATA_ROOT ?? resolve(workspaceRoot, '.json-video-work'));
   const chrome = process.env.CHROME_BIN ?? process.env.REMOTION_BROWSER_EXECUTABLE ?? 'chromium';
@@ -73,20 +64,14 @@ export async function doctor(options: DoctorOptions = {}): Promise<DoctorReport>
     capture('chrome', () => toolVersion(chrome, ['--version']), 'Use the image-bundled Chromium.'),
     capture('remotion', async () => REMOTION_VERSION, 'Rebuild the json-video-studio image.'),
     capture('font', () => toolVersion('fc-match', ['--format=%{family} %{version}\n', BUNDLED_FONT_FAMILY]), `Use the image-bundled ${BUNDLED_FONT_FAMILY} font.`),
-    capture('voicevox-version', async () => {
-      approvedVoicevoxUrl(voicevoxUrl);
-      const response = await fetch(`${voicevoxUrl}/version`, {signal: AbortSignal.timeout(3000)});
+    capture('irodori-tts', async () => {
+      const response = await fetch(`${irodoriUrl()}/voices`, {signal: AbortSignal.timeout(5000)});
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return String(await response.json());
-    }, 'Start the VOICEVOX Engine container.'),
-    capture('voicevox-speakers', async () => {
-      approvedVoicevoxUrl(voicevoxUrl);
-      const response = await fetch(`${voicevoxUrl}/speakers`, {signal: AbortSignal.timeout(5000)});
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const speakers = await response.json() as unknown[];
-      if (!Array.isArray(speakers) || speakers.length === 0) throw new Error('No VOICEVOX speakers were returned.');
-      return `${speakers.length} speakers`;
-    }, 'Confirm VOICEVOX models are available and review each speaker terms.'),
+      const {version, voices} = await response.json() as {version: string; voices: string[]};
+      const missing = Object.keys(VOICE_NAMES).filter((name) => !voices.includes(name));
+      if (missing.length) throw new Error(`Missing voices: ${missing.join(', ')}`);
+      return `${version} (${voices.length} voices)`;
+    }, 'Start the json-video-studio-irodori container.'),
   ]);
   return {ok: checks.every((check) => check.ok), checkedAt: new Date().toISOString(), checks};
 }

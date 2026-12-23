@@ -94,7 +94,11 @@ describe('board frame', () => {
     const at = (frame: number) => renderToStaticMarkup(createElement(BoardBody, {scene: scene(value, 0), project: value as unknown as VideoProject, assetUrls: {left: '/L.png', 'left-open': '/O.png', right: '/R.png'}, staticPreview: false, continuing: false, fade: 1, showSubtitle: true, speaking: true, frame}));
     expect(at(0)).toContain('/O.png');
     expect(at(6)).toContain('/L.png');
-    expect(at(6)).toMatch(/src="\/R\.png"[^>]*brightness/u);
+    expect(at(6)).not.toContain('/R.png');
+    const drawn = value.sections[0].scenes[0].visual;
+    value.sections[0].scenes[0].visual = {type: 'title', title: '題名'};
+    expect(at(0)).toMatch(/\/O\.png[\s\S]*\/R\.png/u);
+    value.sections[0].scenes[0].visual = drawn;
     value.theme.frame.characters = 'none';
     expect(at(0)).not.toMatch(/\/[LOR]\.png/u);
     value.theme.frame = {style: 'deck', characters: 'sides'};

@@ -5,5 +5,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     testTimeout: 30_000,
+    // Parallel files race for Remotion's shared webpack cache and several Chromiums.
+    fileParallelism: false,
   },
 });

@@ -126,7 +126,7 @@
           "minLength": 1,
           "maxLength": 500
         },
-        "voicevox": {
+        "irodori": {
           "type": "string",
           "minLength": 1,
           "maxLength": 500
@@ -229,44 +229,44 @@
       "required": [
         "provider",
         "engineVersion",
-        "speakerUuid",
+        "voice",
         "speakerName",
-        "styleId",
-        "styleName",
+        "style",
+        "seed",
         "speedScale",
         "volumeScale",
-        "pitchScale",
-        "intonationScale",
         "cacheKey",
-        "textSha256"
+        "textSha256",
+        "synthesisText",
+        "heard"
       ],
       "properties": {
         "provider": {
-          "const": "voicevox"
+          "const": "irodori"
         },
         "engineVersion": {
           "type": "string",
           "minLength": 1,
           "maxLength": 100
         },
-        "speakerUuid": {
+        "voice": {
+          "description": "Bundled voice id, or the SHA-256 of the reference audio.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 100
+          "maxLength": 64
         },
         "speakerName": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
         },
-        "styleId": {
+        "style": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "seed": {
           "type": "integer",
           "minimum": 0
-        },
-        "styleName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
         },
         "speedScale": {
           "type": "number",
@@ -274,16 +274,6 @@
           "maximum": 2
         },
         "volumeScale": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 2
-        },
-        "pitchScale": {
-          "type": "number",
-          "minimum": -0.15,
-          "maximum": 0.15
-        },
-        "intonationScale": {
           "type": "number",
           "minimum": 0,
           "maximum": 2
@@ -299,7 +289,8 @@
           "minLength": 1,
           "maxLength": 400000
         },
-        "kana": {
+        "heard": {
+          "description": "Phonemes recognized in the generated audio, one part per sentence, joined with ' / '.",
           "type": "string",
           "maxLength": 1000000
         }
