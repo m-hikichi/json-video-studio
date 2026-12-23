@@ -1,7 +1,7 @@
 {
   "name": "json-video-studio",
   "description": "A Claude Code and Codex plugin that turns natural language prompts or JSON scripts into narrated explainer videos with Remotion.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": {
     "name": "m-hikichi"
   },
