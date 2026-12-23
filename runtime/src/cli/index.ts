@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import {Command, CommanderError} from 'commander';
-import {basename, resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {stat} from 'node:fs/promises';
 import {AppError, asAppError} from '../core/errors.js';
 import {doctor} from '../core/doctor.js';
 import {readJson, resolveInside} from '../core/fs-safe.js';
-import {defaultProject, ProjectService} from '../core/project.js';
+import {defaultProject, projectIdFromPath, ProjectService} from '../core/project.js';
 import {resolveProject} from '../core/resolver.js';
 import {INSPECTION_TEXT_KEYS, portableWorkspaceResult, RENDER_TEXT_KEYS, RuntimeService, STORYBOARD_TEXT_KEYS} from '../core/runtime.js';
 import {inspectArtifactOutput, inspectOutput, renderProject, storyboardProject} from '../render/api.js';
@@ -62,9 +62,9 @@ program.command('init')
   .option('--title <title>', 'project title', 'はじめての動画')
   .action(async (projectPath: string, local: {id?: string; title: string}, command: Command) => {
     const options = globalOptions(command);
-    const id = local.id ?? basename(projectPath, '.json').replace(/[^a-zA-Z0-9_-]+/gu, '-').toLowerCase();
-    const {digest, lockState} = await service(options).create(projectPath, defaultProject(id || 'my-video', local.title));
-    print({created: projectPath, projectId: id || 'my-video', digest, lockState});
+    const id = local.id ?? projectIdFromPath(projectPath);
+    const {digest, lockState} = await service(options).create(projectPath, defaultProject(id, local.title));
+    print({created: projectPath, projectId: id, digest, lockState});
   });
 
 program.command('doctor')

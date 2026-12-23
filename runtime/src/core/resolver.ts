@@ -10,7 +10,7 @@ import type {
 import {AppError, throwIfAborted} from './errors.js';
 import {atomicWriteJson, atomicWrite, digestFile, digestJson, ensureSafeDirectory, relativePortable, resolveInside} from './fs-safe.js';
 import {inspectAsset} from './media.js';
-import {ProjectService} from './project.js';
+import {claimProjectDirectory, ProjectService} from './project.js';
 import {VoicevoxClient, type SynthesizedVoice, type VoiceSynthesisPlan} from './voicevox.js';
 import {validateProjectLock} from './schema.js';
 import {collectRuntimeVersions} from './runtime-info.js';
@@ -266,7 +266,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
     };
   }
 
-  await ensureSafeDirectory(projectRoot, `.json-video-work/${project.meta.id}`);
+  await claimProjectDirectory(absoluteProjectPath, project.meta.id);
   lockPath = await resolveInside(projectRoot, `.json-video-work/${project.meta.id}/project.lock.json`);
 
   notify(options, 0.02, '素材を検査しています');
@@ -352,7 +352,10 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
           let weights: number[] = [];
           if (measurable) {
             try {
-              weights = await Promise.all(cueTexts.map((cue) => voiceProvider.measure!(resolveSpeechText({text: cue}, project.pronunciations), speaker, options.signal)));
+              for (const cue of cueTexts) {
+                throwIfAborted(options.signal);
+                weights.push(await voiceProvider.measure!(resolveSpeechText({text: cue}, project.pronunciations), speaker, options.signal));
+              }
             } catch (error) {
               throwIfAborted(options.signal);
               weights = [];

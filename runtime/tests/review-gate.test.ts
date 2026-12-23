@@ -2,7 +2,9 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
-import {assertPassingReview} from '../src/render/api.js';
+import {defaultProject} from '../src/core/project.js';
+import {resolveProject} from '../src/core/resolver.js';
+import {assertPassingReview, renderProject} from '../src/render/api.js';
 import {passingReviewGates} from '../src/shared/review.js';
 
 const roots: string[] = [];
@@ -12,6 +14,33 @@ afterEach(async () => {
 });
 
 describe('render review gate', () => {
+  it('stops before bundling when the second contact sheet is missing', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-preflight-'));
+    roots.push(root);
+    const project = defaultProject();
+    const section = project.sections[0]!;
+    section.scenes = Array.from({length: 13}, (_, i) => ({...section.scenes[0]!, id: 'scene-' + i}));
+    const projectPath = path.join(root, 'video.json');
+    await writeFile(projectPath, JSON.stringify(project));
+    const resolved = await resolveProject({workspaceRoot: root, projectPath: 'video.json'});
+    if (resolved.dryRun) throw new Error('unexpected dry run');
+    const folder = path.dirname(resolved.lockPath);
+    const review = {projectId: project.meta.id, lockHash: resolved.lock.lockHash, status: 'pass'};
+    await writeFile(path.join(folder, 'review.json'), JSON.stringify({...review, iteration: 1, gates: passingReviewGates(), issues: []}));
+    await writeFile(path.join(folder, 'narration-review.json'), JSON.stringify({
+      ...review, method: 'engine-kana', listeningPerformed: false, unresolvedReadings: [], evidence: [],
+    }));
+    const board = path.join(folder, 'storyboard', review.lockHash);
+    await mkdir(board, {recursive: true});
+    const names = section.scenes.map((scene, i) => String(i + 1).padStart(3, '0') + '-' + scene.id + '.png');
+    for (const name of [...names, 'contact-sheet.png', 'thumbnail-preview.png']) await writeFile(path.join(board, name), 'frame');
+    const stages: string[] = [];
+    await expect(renderProject({projectPath, onProgress: ({stage}) => stages.push(stage)})).rejects.toMatchObject({
+      code: 'STORYBOARD_MISSING', message: expect.stringContaining('contact-sheet-002.png'),
+    });
+    expect(stages).not.toContain('bundle');
+  });
+
   it('requires a pass for the exact current project and lock', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-review-gate-'));
     roots.push(root);

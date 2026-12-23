@@ -1,4 +1,4 @@
-import {mkdir, stat} from 'node:fs/promises';
+import {mkdir, rmdir, stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import type {ResolvedVoicevoxIdentity, Speaker, VoicevoxVoice} from '../shared/video-types.js';
 import {AppError, throwIfAborted} from './errors.js';
@@ -172,71 +172,93 @@ export class VoicevoxClient {
       audioPath = await resolveInside(this.workspaceRoot, `${cacheRelative}/${cacheKey}.wav`);
       metadataPath = await resolveInside(this.workspaceRoot, `${cacheRelative}/${cacheKey}.json`);
     }
-    try {
-      const metadata = validateCacheMetadata(await readJson<unknown>(metadataPath), {engineVersion, cacheKey, text});
-      const file = await stat(audioPath);
-      if (file.size === metadata.sizeBytes && await digestFile(audioPath) === metadata.sha256) {
-        return {
-          sha256: metadata.sha256,
-          sizeBytes: metadata.sizeBytes,
-          durationMs: metadata.durationMs,
-          engineVersion,
-          cacheKey,
-          // Names are always sourced from the current Engine response, never
-          // trusted from an editable project or an older cache sidecar.
-          speakerName,
-          styleName,
-          path: audioPath,
-          relativePath: relativePortable(this.workspaceRoot, audioPath),
-          cacheHit: true,
-          synthesisText: metadata.synthesisText,
-          ...(metadata.kana === null ? {} : {kana: metadata.kana}),
-        };
+    const lock = audioPath + '.lock';
+    const deadline = Date.now() + this.timeoutMs * 6 + 10_000;
+    for (;;) {
+      throwIfAborted(signal);
+      try {
+        await mkdir(lock);
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (Date.now() >= deadline) {
+          throw new AppError('VOICE_CACHE_BUSY', 'Timed out waiting for ' + lock, {
+            category: 'dependency', retryable: true,
+            hint: 'If all synthesis jobs have stopped, remove the abandoned empty lock directory.',
+          });
+        }
+        await wait(100, signal);
       }
-    } catch {
-      // A missing or corrupt cache entry is regenerated.
     }
+    try {
+      try {
+        const metadata = validateCacheMetadata(await readJson<unknown>(metadataPath), {engineVersion, cacheKey, text});
+        const file = await stat(audioPath);
+        if (file.size === metadata.sizeBytes && await digestFile(audioPath) === metadata.sha256) {
+          return {
+            sha256: metadata.sha256,
+            sizeBytes: metadata.sizeBytes,
+            durationMs: metadata.durationMs,
+            engineVersion,
+            cacheKey,
+            // Names are always sourced from the current Engine response, never
+            // trusted from an editable project or an older cache sidecar.
+            speakerName,
+            styleName,
+            path: audioPath,
+            relativePath: relativePortable(this.workspaceRoot, audioPath),
+            cacheHit: true,
+            synthesisText: metadata.synthesisText,
+            ...(metadata.kana === null ? {} : {kana: metadata.kana}),
+          };
+        }
+      } catch {
+        // A missing or corrupt cache entry is regenerated.
+      }
 
-    const params = new URLSearchParams({text, speaker: String(voice.styleId)});
-    const queryResponse = await this.request(`/audio_query?${params.toString()}`, {method: 'POST'}, signal);
-    const query = await queryResponse.json() as Record<string, unknown>;
-    query.speedScale = voice.speedScale ?? speaker.speed ?? 1;
-    query.volumeScale = voice.volumeScale ?? speaker.volume ?? 1;
-    query.pitchScale = voice.pitchScale ?? 0;
-    query.intonationScale = voice.intonationScale ?? 1;
-    const synthesisResponse = await this.request(`/synthesis?speaker=${voice.styleId}`, {
-      method: 'POST',
-      headers: {'content-type': 'application/json'},
-      body: JSON.stringify(query),
-    }, signal);
-    const bytes = new Uint8Array(await synthesisResponse.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > 100 * 1024 * 1024) {
-      throw new AppError('VOICEVOX_INVALID_AUDIO', `VOICEVOX returned ${bytes.byteLength} bytes.`, {
-        category: 'dependency',
-        retryable: true,
-      });
+      const params = new URLSearchParams({text, speaker: String(voice.styleId)});
+      const queryResponse = await this.request(`/audio_query?${params.toString()}`, {method: 'POST'}, signal);
+      const query = await queryResponse.json() as Record<string, unknown>;
+      query.speedScale = voice.speedScale ?? speaker.speed ?? 1;
+      query.volumeScale = voice.volumeScale ?? speaker.volume ?? 1;
+      query.pitchScale = voice.pitchScale ?? 0;
+      query.intonationScale = voice.intonationScale ?? 1;
+      const synthesisResponse = await this.request(`/synthesis?speaker=${voice.styleId}`, {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify(query),
+      }, signal);
+      const bytes = new Uint8Array(await synthesisResponse.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > 100 * 1024 * 1024) {
+        throw new AppError('VOICEVOX_INVALID_AUDIO', `VOICEVOX returned ${bytes.byteLength} bytes.`, {
+          category: 'dependency',
+          retryable: true,
+        });
+      }
+      await atomicWrite(audioPath, bytes, {overwrite: true});
+      const media = await probeMedia(audioPath, signal === undefined ? {} : {signal});
+      if (media.durationMs === undefined) {
+        throw new AppError('VOICEVOX_AUDIO_DURATION_MISSING', 'Generated WAV has no measurable duration.', {
+          category: 'dependency',
+        });
+      }
+      const metadata = {
+        sha256: await digestFile(audioPath),
+        sizeBytes: bytes.byteLength,
+        durationMs: media.durationMs,
+        engineVersion,
+        cacheKey,
+        speakerName,
+        styleName,
+        synthesisText: text,
+        kana: typeof query.kana === 'string' ? query.kana : null,
+      };
+      await atomicWriteJson(metadataPath, metadata, {overwrite: true});
+      const {kana, ...voiceMetadata} = metadata;
+      return {...voiceMetadata, ...(kana === null ? {} : {kana}), path: audioPath, relativePath: relativePortable(this.workspaceRoot, audioPath), cacheHit: false};
+    } finally {
+      await rmdir(lock);
     }
-    await atomicWrite(audioPath, bytes, {overwrite: true});
-    const media = await probeMedia(audioPath, signal === undefined ? {} : {signal});
-    if (media.durationMs === undefined) {
-      throw new AppError('VOICEVOX_AUDIO_DURATION_MISSING', 'Generated WAV has no measurable duration.', {
-        category: 'dependency',
-      });
-    }
-    const metadata = {
-      sha256: await digestFile(audioPath),
-      sizeBytes: bytes.byteLength,
-      durationMs: media.durationMs,
-      engineVersion,
-      cacheKey,
-      speakerName,
-      styleName,
-      synthesisText: text,
-      kana: typeof query.kana === 'string' ? query.kana : null,
-    };
-    await atomicWriteJson(metadataPath, metadata, {overwrite: true});
-    const {kana, ...voiceMetadata} = metadata;
-    return {...voiceMetadata, ...(kana === null ? {} : {kana}), path: audioPath, relativePath: relativePortable(this.workspaceRoot, audioPath), cacheHit: false};
   }
 
   /**

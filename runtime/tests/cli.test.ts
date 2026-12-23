@@ -58,7 +58,7 @@ describe('json-video CLI', () => {
       else if (pathname === '/audio_query') json({kana: "/コンニチワ'"});
       else if (pathname === '/synthesis') {
         response.writeHead(200, {'content-type': 'audio/wav'});
-        response.end(silentWav());
+        setTimeout(() => response.end(silentWav()), 300);
       } else {
         response.writeHead(404);
         response.end();
@@ -94,7 +94,9 @@ describe('json-video CLI', () => {
 
       // A leading slash must stay text, never be treated as a path.
       const speech = ['speech', '--text', '/こんにちは', '--speaker-uuid', speakerUuid, '--style-id', '3', '--speed', '1.2'];
-      const spoken = await cli<{audioPath: string; cacheKey: string}>(...speech);
+      const results = await Promise.all([0, 1].map(() => cli<{audioPath: string; cacheKey: string; cacheHit: boolean}>(...speech)));
+      expect(results.map((r) => r.cacheHit).sort()).toEqual([false, true]);
+      const spoken = results.find((r) => !r.cacheHit)!;
       expect(spoken).toMatchObject({
         synthesisText: '/こんにちは', kana: "/コンニチワ'", durationMs: 100, cacheHit: false,
         engineVersion: 'test-engine', speakerName: '話者', styleName: 'ノーマル',

@@ -46,6 +46,7 @@ describe('subtitle cues', () => {
       {text: 'a', startFrame: 0, endFrame: 30},
       {text: 'b', startFrame: 30, endFrame: 120},
     ]);
+    expect(timeSubtitleCues(['a', 'b', 'c'], [10000, 1, 1], 18)?.map((cue) => cue.endFrame)).toEqual([16, 17, 18]);
     expect(timeSubtitleCues(['one'], [1], 120)).toBeUndefined();
     expect(timeSubtitleCues(['a', 'b'], [1, 1], 6)).toBeUndefined();
   });
@@ -81,10 +82,18 @@ describe('subtitle cues', () => {
     await writeFile(source, Buffer.from('RIFF-mocked-voice-data'));
     const sha256 = await digestFile(source);
     const measured: string[] = [];
+    let active = 0;
+    let peak = 0;
     const provider: VoiceProvider = {
       version: async () => 'test-engine',
       plan: async () => ({engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true, durationMs: 6000, speakerName: '四国めたん', styleName: 'ノーマル'}),
-      measure: async (text: string) => { measured.push(text); return text.length * 100; },
+      measure: async (text: string) => {
+        measured.push(text);
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return text.length * 100;
+      },
       synthesize: async (text: string, _speaker: Speaker) => ({
         path: source, relativePath: 'mock.wav', sha256, sizeBytes: 22, durationMs: 6000, engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true,
         speakerName: '四国めたん', styleName: 'ノーマル', synthesisText: text, kana: 'カナ',
@@ -95,6 +104,7 @@ describe('subtitle cues', () => {
     const result = await resolveProject({projectPath: 'video-project.json', workspaceRoot: workspace, schemaPath, runtimeVersions: runtime, voiceProvider: provider, cacheRoot: resolve(workspace, 'cache')});
     if (result.dryRun) throw new Error('unexpected dry run');
     const cues = result.lock.scenes[0]!.subtitleCues!;
+    expect(peak).toBe(1);
     expect(cues.length).toBeGreaterThanOrEqual(2);
     expect(cues.map((cue) => cue.text).join('')).toBe(scene.text);
     expect(cues[0]!.startFrame).toBe(0);

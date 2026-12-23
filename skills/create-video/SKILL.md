@@ -142,7 +142,7 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 6. ナレーションの人数を決める。**既定は1人。** 利用者が「2人で」「掛け合いで」「対話で」などと指定したときだけ2人にする（`brief.narration`に`single`か`dual`を書く）。人数は途中でも利用者の指示で切り替えられる。切り替えるときは、話者を足し引きするだけでなく台詞を書き直す（[解説動画の原則](references/explainer-principles.md)の8章）。
    - キャラクターの表示は人数とは別に決める。**既定は出さない。** 利用者が「キャラクターを出して」などと指定したときだけ、左右に立たせる（`brief.characters`に`none`か`sides`を書く）。使う絵は利用者の好みに合わせる。やり方は`references/visual-guidelines.md`の「キャラクター」。
 7. 続けて、目標尺、話者（`speakers`の候補から選び、名前・style・利用規約の確認が必要なことを提示）、ローカル素材と権利、色・サムネイル文言を決める。
-8. `.json-video-work/<project-id>/request.json`へ保存する。`lint`は`brief`の未記入を指摘する。
+8. 作業ファイルを書く前に、同じディレクトリの別原稿と `meta.id` が重複していないことを確認する。`.json-video-work/<project-id>/source.json` がある場合、`file` が原稿ファイル名と異なれば作業を停止する。新規制作では原稿ごとに専用ディレクトリを使う。`.json-video-work/<project-id>/request.json`へ保存する。`lint`は`brief`の未記入を指摘する。
 
 既定値は`youtube-1080p`、30fps、同梱固定フォント`Noto Sans CJK JP`、comfortable spacing、字幕2行、未知権利不許可、最大10分。別フォントは指定しない。画面の型は、指定がなければ`theme.frame.style: "board"`（1枚の板に少しだけ描き、説明は声でする型）にする。資料・規程を読ませる動画だけ`deck`を使う。目標尺は、指定がなければ5〜8分（章は4〜6つ、1章1分前後）。告知や1つの操作だけの説明なら1〜3分にする。
 

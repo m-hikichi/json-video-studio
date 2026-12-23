@@ -1,4 +1,5 @@
 import {basename, dirname, resolve} from 'node:path';
+import {AppError} from './errors.js';
 import type {ProjectEnvelope} from '../shared/contracts.js';
 import {BUNDLED_FONT_FAMILY, type ProjectLock, type VideoProject} from '../shared/video-types.js';
 import {atomicWriteJson, digestJson, ensureSafeDirectory, readJson, resolveInside} from './fs-safe.js';
@@ -7,6 +8,26 @@ import {validateProject, validateProjectLock} from './schema.js';
 export interface ProjectServiceOptions {
   workspaceRoot: string;
   schemaPath?: string;
+}
+
+export function projectIdFromPath(input: string): string {
+  const slug = basename(input, '.json').toLowerCase().replace(/[^a-z0-9-]+/gu, '-').replace(/^-+|-+$/gu, '');
+  return (slug ? (/^[a-z]/u.test(slug) ? slug : 'video-' + slug) : 'my-video').slice(0, 64);
+}
+
+export async function claimProjectDirectory(projectPath: string, projectId: string): Promise<void> {
+  const root = dirname(projectPath);
+  const directory = await ensureSafeDirectory(root, '.json-video-work/' + projectId);
+  const owner = resolve(directory, 'source.json');
+  try {
+    await atomicWriteJson(owner, {file: basename(projectPath)});
+  } catch (error) {
+    if (!(error instanceof AppError && error.code === 'OUTPUT_EXISTS')) throw error;
+    const source = await readJson<{file: string}>(await resolveInside(directory, 'source.json', {mustExist: true}));
+    if (source.file !== basename(projectPath)) {
+      throw new AppError('PROJECT_ID_CONFLICT', `Project ID ${projectId} belongs to ${source.file}. Choose another meta.id or directory.`, {category: 'policy'});
+    }
+  }
 }
 
 export function defaultProject(id = 'my-video', title = 'はじめての動画'): VideoProject {
@@ -60,7 +81,7 @@ export class ProjectService {
 
   async create(
     input: string,
-    initial: unknown = defaultProject(basename(input, '.json')),
+    initial: unknown = defaultProject(projectIdFromPath(input)),
   ): Promise<ProjectEnvelope<VideoProject>> {
     await this.initialize();
     const path = await this.projectPath(input, false);

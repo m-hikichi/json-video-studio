@@ -219,7 +219,9 @@ export const timeSubtitleCues = (texts: readonly string[], weights: readonly num
   let start = 0;
   return texts.map((text, index) => {
     consumed += safe[index]!;
-    const end = index === texts.length - 1 ? speakingFrames : Math.max(start + 1, Math.round((consumed / total) * speakingFrames));
+    const remaining = texts.length - index - 1;
+    const target = Math.round((consumed / total) * speakingFrames);
+    const end = remaining === 0 ? speakingFrames : Math.min(speakingFrames - remaining, Math.max(start + 1, target));
     const cue = {text, startFrame: start, endFrame: end};
     start = end;
     return cue;

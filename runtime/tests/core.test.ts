@@ -3,8 +3,8 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {VideoProject} from '../src/shared/video-types.js';
-import {resolveInside} from '../src/core/fs-safe.js';
-import {ProjectService} from '../src/core/project.js';
+import {atomicWrite, resolveInside} from '../src/core/fs-safe.js';
+import {claimProjectDirectory, projectIdFromPath, ProjectService} from '../src/core/project.js';
 import {clearSchemaCacheForTests, validateProject} from '../src/core/schema.js';
 import {VoicevoxClient} from '../src/core/voicevox.js';
 
@@ -29,6 +29,26 @@ afterEach(async () => {
 });
 
 describe('core project contract', () => {
+  it('allows exactly one writer when publishing a new file', async () => {
+    const target = resolve(await temporaryRoot(), 'project.json');
+    const results = await Promise.allSettled(['one', 'two'].map((text) => atomicWrite(target, text)));
+    const winner = results.findIndex((result) => result.status === 'fulfilled');
+    expect(results[1 - winner]).toMatchObject({status: 'rejected', reason: {code: 'OUTPUT_EXISTS'}});
+    expect(await readFile(target, 'utf8')).toBe(['one', 'two'][winner]);
+  });
+
+  it('keeps separate scripts from sharing one work directory', async () => {
+    const root = await temporaryRoot();
+    const claim = (name: string) => claimProjectDirectory(resolve(root, name), 'demo');
+    await claim('a.json');
+    await claim('a.json');
+    await expect(claim('b.json')).rejects.toMatchObject({code: 'PROJECT_ID_CONFLICT'});
+  });
+
+  it.each(['my_video.json', '2026-demo.json', '動画.json', 'a'.repeat(80)])('derives a valid ID for %s', (name) => {
+    expect(projectIdFromPath(name)).toMatch(/^[a-z][a-z0-9-]{0,63}$/u);
+  });
+
   it('validates the minimal canonical example with strict Ajv', async () => {
     await expect(validateProject(await minimal(), {schemaPath})).resolves.toMatchObject({schemaVersion: '1.0.0'});
   });

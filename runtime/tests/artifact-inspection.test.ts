@@ -81,6 +81,7 @@ const writeArtifactDirectory = async (
       inspection: {durationSeconds: reportDurationSeconds},
     }, null, 2)}\n`)],
     ['contact-sheet.png', Buffer.from('deterministic fake contact sheet')],
+    ['storyboard/contact-sheet.png', Buffer.from('deterministic fake contact sheet')],
     ['storyboard/001-scene.png', Buffer.from('deterministic fake storyboard frame')],
     ['storyboard/thumbnail-preview.png', Buffer.from('deterministic fake thumbnail preview')],
   ]);
@@ -113,6 +114,20 @@ const mediaInspection = (mediaPath: string, durationSeconds: number): MediaInspe
 });
 
 describe('self-contained artifact inspection', () => {
+  it('rejects a partial storyboard even when every declared file matches', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-artifacts-'));
+    temporaryDirectories.push(root);
+    const value = project();
+    const lock = lockFor(value);
+    lock.scenes.push({...lock.scenes[0]!, id: 'second', startFrame: 30});
+    lock.totalFrames = 60;
+    lock.lockHash = canonicalLockHash(lock);
+    await writeArtifactDirectory(root, value, lock, 2);
+    await expect(inspectArtifactOutput({outputDirectory: root})).rejects.toMatchObject({
+      code: 'REQUIRED_ARTIFACT_MISSING', message: expect.stringContaining('002-second.png'),
+    });
+  });
+
   it('uses the embedded lock timeline instead of the report duration', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-artifacts-'));
     temporaryDirectories.push(root);
@@ -129,7 +144,7 @@ describe('self-contained artifact inspection', () => {
     expect(result.lock).toEqual(lock);
     expect(result.manifest).toEqual(manifest);
     expect(result.checks.lockIntegrity).toBe(true);
-    expect(result.fileCount).toBe(7);
+    expect(result.fileCount).toBe(8);
   });
 
   it('rejects media whose duration disagrees with totalFrames/fps even if the report agrees', async () => {

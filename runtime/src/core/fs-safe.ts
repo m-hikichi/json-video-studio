@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {
-  access,
+  link,
   mkdir,
   lstat,
   open,
@@ -85,26 +85,16 @@ export async function atomicWrite(
     await handle.sync();
     await handle.close();
     handle = undefined;
-    if (!options.overwrite) {
+    if (options.overwrite) {
+      await rename(temporary, path);
+    } else {
+      // Publish the complete file only if the destination is still free.
       try {
-        await access(path);
-        throw new AppError('OUTPUT_EXISTS', `Refusing to overwrite ${path}.`, {
-          category: 'policy',
-          hint: 'Choose a new path or explicitly allow overwrite.',
-        });
+        await link(temporary, path);
       } catch (error) {
-        if (error instanceof AppError) throw error;
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        throw new AppError('OUTPUT_EXISTS', `Refusing to overwrite ${path}.`, {category: 'policy'});
       }
-    }
-    try {
-      await rename(temporary, path);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (!options.overwrite || !['EEXIST', 'EPERM'].includes(code ?? '')) throw error;
-      // Windows cannot atomically replace an existing file. The durable temp is
-      // only moved after the old internal state file has been removed.
-      await rm(path, {force: true});
-      await rename(temporary, path);
     }
   } finally {
     await handle?.close().catch(() => undefined);
