@@ -6,7 +6,6 @@ import {atomicWrite, digestFile, ensureSafeDirectory, relativePortable, readJson
 import {AppError} from './errors.js';
 import {ProjectService} from './project.js';
 import {IrodoriClient, VOICE_NAMES} from './irodori.js';
-import {inspectArtifactOutput, inspectOutput} from '../render/api.js';
 import {extractReviewFrames} from './review-frames.js';
 
 export interface RuntimeOptions {
@@ -133,31 +132,15 @@ export class RuntimeService {
     };
   }
 
-  async inspect(mediaPath: string, signal?: AbortSignal) {
-    const safe = await resolveInside(this.workspaceRoot, mediaPath, {mustExist: true});
-    const result = await inspectOutput({mediaPath: safe, ...(signal === undefined ? {} : {signal})});
-    return this.portableResult(result);
-  }
-
-  async inspectArtifacts(outputDirectory: string, expectedLockHash?: string, signal?: AbortSignal) {
-    const safe = await resolveInside(this.workspaceRoot, outputDirectory, {mustExist: true});
-    const result = await inspectArtifactOutput({
-      outputDirectory: safe,
-      ...(expectedLockHash === undefined ? {} : {expectedLockHash}),
-      ...(signal === undefined ? {} : {signal}),
-    });
-    return this.portableResult(result, INSPECTION_TEXT_KEYS);
-  }
-
   /** Sample the rendered MP4 into review sheets under .json-video-work (never inside dist). */
-  async reviewFrames(outputDirectory: string, signal?: AbortSignal) {
+  async reviewFrames(outputDirectory: string) {
     const safe = await resolveInside(this.workspaceRoot, outputDirectory, {mustExist: true});
-    const result = await extractReviewFrames({outputDirectory: safe, ...(signal === undefined ? {} : {signal})});
+    const result = await extractReviewFrames({outputDirectory: safe});
     return this.portableResult(result);
   }
 
-  async listSpeakers(signal?: AbortSignal) {
-    const {version, voices} = await this.irodori().voices(signal);
+  async listSpeakers() {
+    const {version, voices} = await this.irodori().voices();
     // Voices named by a hash belong to the reference audio of one project.
     return {engineVersion: version, speakers: voices.filter((voice) => VOICE_NAMES[voice]).map((voice) => ({voice, name: VOICE_NAMES[voice]}))};
   }
@@ -166,7 +149,7 @@ export class RuntimeService {
    * Synthesize one utterance without a project. It shares the resolve cache, so
    * the same text and voice parameters are a cache hit in a later resolve.
    */
-  async synthesizeSpeech(request: SpeechRequest, signal?: AbortSignal) {
+  async synthesizeSpeech(request: SpeechRequest) {
     const voice: IrodoriVoice = {
       provider: 'irodori',
       ...(request.voice === undefined ? {} : {voice: request.voice}),
@@ -176,7 +159,7 @@ export class RuntimeService {
       ...(request.volumeScale === undefined ? {} : {volumeScale: request.volumeScale}),
     };
     const speaker: Speaker = {id: 'speech', displayName: 'speech', voice};
-    const synthesized = await this.irodori().synthesize(request.text, speaker, signal);
+    const synthesized = await this.irodori().synthesize(request.text, speaker);
     // The cache may live outside the workspace (plugin data), so the WAV is
     // copied to a workspace path the caller can open.
     const directory = await ensureSafeDirectory(this.workspaceRoot, SPEECH_PREVIEW_DIRECTORY);

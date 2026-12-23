@@ -59,6 +59,12 @@ describe('portable RuntimeService job results', () => {
     expect(JSON.stringify(result)).not.toContain('\\');
   });
 
+  it('leaves authored text that starts with a slash untouched', async () => {
+    const root = await workspace();
+    await expect(portableWorkspaceResult(root, {outputDirectory: root, lint: [{evidence: '/api/users（上限6文字）'}]}, ['lint']))
+      .resolves.toEqual({outputDirectory: '.', lint: [{evidence: '/api/users（上限6文字）'}]});
+  });
+
   it('fails closed when any recursively nested absolute path is outside the workspace', async () => {
     const root = await workspace();
     const outside = resolve(root, '..', 'not-in-workspace', 'video.mp4');

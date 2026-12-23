@@ -71,7 +71,7 @@ const verifySniffedMime = async (filename: string, id: string, locked?: LockedAs
   if (!actualMime) {
     throw new AppError(locked ? 'LOCK_ASSET_MIME_UNKNOWN' : 'ASSET_MIME_UNKNOWN', `素材の実体MIMEを判定できません: ${id}`, {
       category: 'policy',
-      hint: 'Use a supported PNG, JPEG, WebP, MP4, WebM, MOV, WAV, MP3, M4A, OGG, TTF, OTF, or WOFF2 file.',
+      hint: 'Use a supported PNG, JPEG, WebP, MP4, WebM, MOV, WAV, MP3, M4A, or OGG file.',
     });
   }
   const expectedMime = EXTENSION_MIME.get(path.extname(filename).toLowerCase());

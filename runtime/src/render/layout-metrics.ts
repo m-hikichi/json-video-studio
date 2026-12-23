@@ -49,7 +49,6 @@ export const measureLayout = async (
   project: VideoProject,
   scenes: ReadonlyArray<Pick<ResolvedScene, 'id' | 'visual'>>,
   stills: readonly string[],
-  signal?: AbortSignal,
 ): Promise<LayoutMetric[]> => {
   const board = isBoardFrame(project);
   if (!board && !isDeckFrame(project)) return [];
@@ -66,7 +65,7 @@ export const measureLayout = async (
     const raw = `${still}.gray`;
     try {
       await runProcess(ffmpeg(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', still, '-vf', `crop=${region.width}:${region.height}:${region.x}:${region.y},scale=${width}:${height}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', raw], {
-        timeoutMs: 60_000, category: 'render', ...(signal === undefined ? {} : {signal}),
+        timeoutMs: 60_000, category: 'render',
       });
       const gray = await readFile(raw);
       if (gray.length < width * height) continue;

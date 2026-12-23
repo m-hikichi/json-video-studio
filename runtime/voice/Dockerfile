@@ -35,5 +35,6 @@ RUN python -c "from transformers import AutoProcessor, HubertForCTC; m = 'prj-be
 COPY --from=voices /voices /voices
 COPY server.py /app/
 ENV HF_HUB_OFFLINE=1
+RUN python /app/server.py --check
 EXPOSE 8080
 CMD ["python", "/app/server.py"]

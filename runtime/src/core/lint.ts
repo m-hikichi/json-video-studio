@@ -110,7 +110,7 @@ export const lintProject = (project: VideoProject): LintFinding[] => {
   const overflowing = scenes.filter((scene) => {
     const text = scene.subtitle ?? scene.text ?? '';
     const cues = (project.theme.subtitleStyle?.split ?? 'auto') === 'auto' ? splitSubtitle(text, lineUnits, maxLines) : [text];
-    return cues.some((cue) => textUnits(cue) > lineUnits * maxLines);
+    return cues.some((cue) => cue.split(/\r?\n/u).reduce((lines, line) => lines + Math.max(1, Math.ceil(textUnits(line) / lineUnits)), 0) > maxLines);
   });
   if (overflowing.length) {
     findings.push({

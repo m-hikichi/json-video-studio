@@ -376,8 +376,7 @@
           "enum": [
             "image",
             "video",
-            "audio",
-            "font"
+            "audio"
           ]
         },
         "path": {

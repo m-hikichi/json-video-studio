@@ -1,21 +1,19 @@
 import {lstat, readFile, readdir, realpath, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ProjectLock, VideoProject} from '../shared/video-types.js';
-import {AppError, throwIfAborted} from '../core/errors.js';
+import {AppError} from '../core/errors.js';
 import {digestFile, digestJson, readJson} from '../core/fs-safe.js';
 import {runProcess} from '../core/process.js';
 import {validateProjectLock} from '../core/schema.js';
 
 export interface InspectOutputOptions {
   mediaPath: string;
-  signal?: AbortSignal;
   timeoutMs?: number;
 }
 
 export interface InspectArtifactsOptions {
   outputDirectory: string;
   expectedLockHash?: string;
-  signal?: AbortSignal;
   /** @internal Media probe adapter used by deterministic integration tests. */
   mediaInspector?: (options: InspectOutputOptions) => Promise<MediaInspection>;
 }
@@ -128,11 +126,11 @@ const parseRate = (value: unknown): number => {
   return Number(numerator) / Math.max(1, Number(denominator));
 };
 
-export const inspectOutput = async ({mediaPath, signal, timeoutMs = 30_000}: InspectOutputOptions): Promise<MediaInspection> => {
+export const inspectOutput = async ({mediaPath, timeoutMs = 30_000}: InspectOutputOptions): Promise<MediaInspection> => {
   const absolutePath = path.resolve(mediaPath);
   const args = ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', absolutePath];
   const {stdout: output} = await runProcess(process.env.FFPROBE_PATH ?? 'ffprobe', args, {
-    timeoutMs: Math.max(1, timeoutMs), category: 'render', ...(signal === undefined ? {} : {signal}),
+    timeoutMs: Math.max(1, timeoutMs), category: 'render',
   });
   const probe = JSON.parse(output) as {format?: Record<string, string>; streams?: Array<Record<string, unknown>>};
   const video = probe.streams?.find((stream) => stream.codec_type === 'video');
@@ -161,7 +159,8 @@ export const inspectOutput = async ({mediaPath, signal, timeoutMs = 30_000}: Ins
     // Advisory only: a quiet mix is a quality finding, not a broken file, so a failed measurement is skipped.
     try {
       const {stderr} = await runProcess(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-hide_banner', '-nostats', '-i', absolutePath, '-vn', '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], {
-        timeoutMs: Math.max(1, timeoutMs), category: 'render', ...(signal === undefined ? {} : {signal}),
+        // About 2 s per minute of film.
+        timeoutMs: 600_000, category: 'render',
       });
       const loudness = Number(/"input_i"\s*:\s*"(-?[\d.]+)"/u.exec(stderr)?.[1]);
       if (Number.isFinite(loudness)) inspection.audio.integratedLufs = loudness;
@@ -220,10 +219,8 @@ export const assertArtifactLockConsistency = (
 export const inspectArtifactOutput = async ({
   outputDirectory,
   expectedLockHash,
-  signal,
   mediaInspector = inspectOutput,
 }: InspectArtifactsOptions): Promise<ArtifactInspection> => {
-  throwIfAborted(signal);
   const root = await realpath(path.resolve(outputDirectory));
   const manifestPath = path.join(root, 'artifact-manifest.json');
   let manifest: ArtifactManifest;
@@ -304,11 +301,11 @@ export const inspectArtifactOutput = async ({
     throw new AppError('REQUIRED_ARTIFACT_MISSING', `必須成果物がありません: ${required.filter((name) => !declared.has(name)).join(', ')}`, {category: 'render'});
   }
 
-  const media = await mediaInspector({mediaPath: path.join(root, 'video.mp4'), ...(signal ? {signal} : {})});
+  const media = await mediaInspector({mediaPath: path.join(root, 'video.mp4')});
   assertRenderedMedia(media, lock.totalFrames / lock.fps, lock.fps);
   let thumbnail: ArtifactInspection['thumbnail'];
   if (outputs?.thumbnail) {
-    const thumbnailProbe = await mediaInspector({mediaPath: path.join(root, 'thumbnail.png'), ...(signal ? {signal} : {})});
+    const thumbnailProbe = await mediaInspector({mediaPath: path.join(root, 'thumbnail.png')});
     thumbnail = {width: thumbnailProbe.video?.width ?? 0, height: thumbnailProbe.video?.height ?? 0};
     if (thumbnail.width !== 1280 || thumbnail.height !== 720) {
       throw new AppError('THUMBNAIL_INSPECTION_FAILED', `サムネイル寸法が不正です: ${thumbnail.width}x${thumbnail.height}`, {category: 'render'});

@@ -6,6 +6,7 @@ import addFormatsImport from 'ajv-formats';
 import type {ProjectLock, VideoProject} from '../shared/video-types.js';
 import {AppError} from './errors.js';
 import {readJson} from './fs-safe.js';
+import {ALLOWED_EXTENSIONS} from './media.js';
 
 type JsonSchema = Record<string, unknown>;
 
@@ -143,13 +144,7 @@ function semanticValidation(project: VideoProject): void {
         jsonPointer: `/assets/${index}/path`,
       });
     }
-    const allowedExtensions: Record<VideoProject['assets'][number]['type'], readonly string[]> = {
-      image: ['.png', '.jpg', '.jpeg', '.webp'],
-      video: ['.mp4', '.webm', '.mov'],
-      audio: ['.wav', '.mp3', '.m4a', '.ogg'],
-      font: ['.ttf', '.otf', '.woff2'],
-    };
-    if (!allowedExtensions[asset.type].includes(extname(asset.path).toLowerCase())) {
+    if (!ALLOWED_EXTENSIONS[asset.type].has(extname(asset.path).toLowerCase())) {
       throw new AppError('ASSET_EXTENSION_REJECTED', `Unsupported ${asset.type} extension: ${asset.path}`, {
         category: 'policy', jsonPointer: `/assets/${index}/path`,
       });

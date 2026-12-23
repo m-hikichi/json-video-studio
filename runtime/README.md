@@ -21,6 +21,8 @@ docker run --rm --network json-video-studio json-video-studio doctor
 docker run --rm --init --network json-video-studio --volume "/path/to/project:/workspace" --volume json-video-studio-data:/data json-video-studio lint videos/demo/video-project.json
 ```
 
+Linuxでは、作業フォルダに書き込めるように`--user "$(id -u):$(id -g)"`も付けます。
+
 コンテナは1回の処理ごとに起動・終了し、ホストへポートを公開しないため、複数の処理を並行して実行できます（音声合成は1件ずつ順に行います）。Irodori-TTSはコンテナ間の`http://irodori:8080`だけで待ち受けます。
 
 ## テスト
@@ -64,6 +66,11 @@ Irodori-TTS の状態は `docker logs json-video-studio-irodori` で確認でき
 - ページ切替は、前のページをフェードアウトさせず、次のページを短く表示させる形になります。
 - `slide`の`steps`の見出しは「第N章」から番号になります。章として見せる場合は`"numbering": "chapter"`を指定します。
 - 再resolveすると、1行に収まらない字幕が文ごとに分割されます。従来どおり全文を出す場合は`theme.subtitleStyle.split: "none"`を指定します。
+
+### 廃止した指定
+
+- 素材の`type: "font"`を廃止しました（描画には使われていませんでした）。原稿に残っていると検証エラーになるので、その素材を消してください。
+- `storyboard`と`render`の`--output`を廃止しました。保存先は既定の場所だけです。
 
 ### MCPからCLIへの移行
 

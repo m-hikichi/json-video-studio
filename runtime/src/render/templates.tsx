@@ -3,6 +3,7 @@ import {Img, OffthreadVideo, interpolate, spring, useCurrentFrame, useVideoConfi
 import type {SceneVisual, VideoAsset, VideoProject} from '../shared/video-types.js';
 import {CODE_PANEL, codeFontSize, metricPolylinePoints, type NavigationState} from './layout.js';
 import {flowProgress} from './flow.js';
+import {markRuns} from './deck.js';
 import {DiagramVisualTemplate, themeTone} from './diagrams.js';
 
 export interface TemplateProps {
@@ -209,7 +210,7 @@ const MetricTemplate = ({visual, project}: TemplateProps) => {
       {visual.variant === 'bar' ? (
         <div style={{display: 'flex', alignItems: 'end', gap: 26, height: 390, marginTop: 36}}>
           {values.map((value, index) => {
-            const max = Math.max(1, ...values);
+            const max = Math.max(0, ...values) || 1;
             return <div key={index} style={{flex: 1, height: `${Math.max(3, value / max * 100)}%`, background: project.theme.accentColor, borderRadius: '14px 14px 0 0', position: 'relative'}}><span style={{position: 'absolute', bottom: -42, width: '100%', textAlign: 'center', fontSize: 24}}>{visual.labels?.[index] ?? value}</span></div>;
           })}
         </div>
@@ -348,28 +349,6 @@ const TableTemplate = ({visual, project, staticPreview, continuing, previousVisu
   );
 };
 
-/** Split text into plain and emphasized runs; the first listed match wins at each position. */
-export const emphasisRuns = (text: string, emphasis: readonly string[] = []): Array<{text: string; emphasized: boolean}> => {
-  const terms = emphasis.filter((term) => term.length > 0);
-  const runs: Array<{text: string; emphasized: boolean}> = [];
-  let cursor = 0;
-  while (cursor < text.length) {
-    let next: {index: number; term: string} | undefined;
-    for (const term of terms) {
-      const index = text.indexOf(term, cursor);
-      if (index >= 0 && (!next || index < next.index || (index === next.index && term.length > next.term.length))) next = {index, term};
-    }
-    if (!next) {
-      runs.push({text: text.slice(cursor), emphasized: false});
-      break;
-    }
-    if (next.index > cursor) runs.push({text: text.slice(cursor, next.index), emphasized: false});
-    runs.push({text: next.term, emphasized: true});
-    cursor = next.index + next.term.length;
-  }
-  return runs;
-};
-
 const StatementTemplate = ({visual, project, staticPreview, continuing}: TemplateProps) => {
   if (visual.type !== 'statement') return null;
   const entrance = useEntrance(staticPreview, continuing);
@@ -383,7 +362,7 @@ const StatementTemplate = ({visual, project, staticPreview, continuing}: Templat
         </div>
       ) : null}
       <div lang="ja" style={{fontSize: 52, lineHeight: 1.6, fontWeight: 500, ...phraseWrap}}>
-        {emphasisRuns(visual.text, visual.emphasis).map((run, index) => run.emphasized
+        {markRuns(visual.text, visual.emphasis).map((run, index) => run.marked
           ? <span key={index} style={{color: accent, fontWeight: 900}}>{run.text}</span>
           : <React.Fragment key={index}>{run.text}</React.Fragment>)}
       </div>

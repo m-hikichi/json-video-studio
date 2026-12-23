@@ -61,6 +61,15 @@ describe('Irodori-TTS client', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('does not send a request again after it timed out', async () => {
+    const root = await temporaryRoot();
+    const fetchMock = vi.fn((_input: unknown, init: RequestInit) => new Promise((_, reject) => { init.signal!.addEventListener('abort', () => reject(init.signal!.reason)); }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new IrodoriClient({baseUrl, cacheRoot: root, workspaceRoot: root, timeoutMs: 20});
+    await expect(client.voices()).rejects.toMatchObject({code: 'IRODORI_UNAVAILABLE'});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('synthesizes once, keys on the spoken text, and regenerates damaged cache entries', async () => {
     const root = await temporaryRoot();
     const {bodies} = stubServer();

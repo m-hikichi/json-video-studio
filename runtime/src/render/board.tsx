@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, OffthreadVideo, interpolate, useCurrentFrame} from 'remotion';
 import type {ResolvedScene, SceneVisual, VideoProject} from '../shared/video-types.js';
-import {BOARD_FRAME, CHARACTER_FRAME, isCoverVisual, sameHeading, showsCharacters, subtitleAtFrame} from './layout.js';
+import {BOARD_FRAME, CHARACTER_FRAME, isCoverVisual, sameHeading, showsCharacters, subtitleAtFrame, textUnits} from './layout.js';
 
 /**
  * board frame: a cream board that carries one heading and a few drawn parts,
@@ -313,11 +313,15 @@ export const BoardBody = ({scene, project, assetUrls, staticPreview, continuing,
   );
 };
 
+/** Largest size up to `size` at which the line fits the 1280px thumbnail; bold Latin letters are about 0.7em wide. */
+export const thumbnailFontSize = (line: string, size: number): number =>
+  Math.min(size, Math.floor(1180 / Array.from(line).reduce((width, character) => width + (textUnits(character) === 1 ? 1 : 0.7), 0)));
+
 export const BoardThumbnail = ({project, assetUrls}: {project: VideoProject; assetUrls: Record<string, string>}) => (
   <AbsoluteFill>
     <BoardBackdrop project={project} frame={0} />
     <AbsoluteFill style={{alignItems: 'center', gap: 26, ...(showsCharacters(project) ? {paddingTop: 44} : {justifyContent: 'center'})}}>
-      {project.thumbnail.textLines.map((line, index) => <div key={index} lang="ja" style={{fontSize: index ? 150 : 118, fontWeight: 900, lineHeight: 1.15, whiteSpace: 'nowrap', color: index ? '#FFD166' : '#fff', textShadow: outline(INK, 8)}}>{line}</div>)}
+      {project.thumbnail.textLines.map((line, index) => <div key={index} lang="ja" style={{fontSize: thumbnailFontSize(line, index ? 150 : 118), fontWeight: 900, lineHeight: 1.15, whiteSpace: 'nowrap', color: index ? '#FFD166' : '#fff', textShadow: outline(INK, 8)}}>{line}</div>)}
     </AbsoluteFill>
     {showsCharacters(project) ? project.speakers.slice(0, 2).map(({id, character}, index) => {
       const url = assetUrls[character?.assetId ?? ''];

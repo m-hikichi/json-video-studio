@@ -49,6 +49,8 @@ docker run --rm --init --network json-video-studio --volume "<workspace>:/worksp
 
 `json-video-studio-data`は、作った声を使い回すための、Dockerが管理する保存場所である（なければ自動で作られる）。WindowsのGit Bashでは、`/workspace`が書き換わらないように、命令の先頭に`MSYS_NO_PATHCONV=1`を付ける。
 
+Linuxでは、`--rm`の後に`--user <uid>:<gid>`を付ける（値は`id -u`と`id -g`で調べる）。付けないと、番号が1000でない利用者のフォルダに書き込めない。WindowsとMacでは付けない。
+
 | コマンド | 内容 |
 |---|---|
 | `<json-video> doctor` | Docker内の実行環境とIrodori-TTSの確認 |

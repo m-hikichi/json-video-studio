@@ -92,13 +92,15 @@ const ffmpeg = () => process.env.FFMPEG_PATH ?? 'ffmpeg';
 const SELECT_CHUNK = 24;
 
 /** Extract the given frame numbers as 640x360 PNGs named `f<frame>.png`. */
-const extractFrames = async (video: string, frames: readonly number[], directory: string, signal?: AbortSignal) => {
+const extractFrames = async (video: string, frames: readonly number[], fps: number, directory: string) => {
   for (let offset = 0; offset < frames.length; offset += SELECT_CHUNK) {
     const chunk = frames.slice(offset, offset + SELECT_CHUNK);
     const staging = await mkdtemp(join(directory, '.chunk-'));
-    const expression = chunk.map((frame) => `eq(n\\,${frame})`).join('+');
-    await runProcess(ffmpeg(), ['-hide_banner', '-loglevel', 'error', '-i', video, '-vf', `select=${expression},scale=640:360`, '-fps_mode', 'passthrough', join(staging, '%05d.png')], {
-      timeoutMs: 600_000, category: 'render', ...(signal === undefined ? {} : {signal}),
+    // Seek half a frame early and stop after the last frame, instead of decoding the whole film for every chunk.
+    const first = chunk[0]!;
+    const expression = chunk.map((frame) => `eq(n\\,${frame - first})`).join('+');
+    await runProcess(ffmpeg(), ['-hide_banner', '-loglevel', 'error', '-ss', String(Math.max(0, first - 0.5) / fps), '-i', video, '-vf', `select=${expression},scale=640:360`, '-fps_mode', 'passthrough', '-frames:v', String(chunk.length), join(staging, '%05d.png')], {
+      timeoutMs: 600_000, category: 'render',
     });
     const written = (await readdir(staging)).filter((name) => name.endsWith('.png')).sort();
     if (written.length !== chunk.length) {
@@ -110,7 +112,7 @@ const extractFrames = async (video: string, frames: readonly number[], directory
 };
 
 /** Tile ordered images into sheets of columns x rows, padding the last sheet with a blank cell. */
-const tileSheets = async (cells: readonly string[], columns: number, rows: number, workDirectory: string, prefix: string, signal?: AbortSignal): Promise<string[]> => {
+const tileSheets = async (cells: readonly string[], columns: number, rows: number, workDirectory: string, prefix: string): Promise<string[]> => {
   const perSheet = columns * rows;
   const blank = join(workDirectory, 'blank.png');
   try {
@@ -125,7 +127,7 @@ const tileSheets = async (cells: readonly string[], columns: number, rows: numbe
     for (let index = 0; index < perSheet; index += 1) await copyFile(pageCells[index] ?? blank, join(staging, `${String(index + 1).padStart(4, '0')}.png`));
     const output = join(workDirectory, `${prefix}-${String(page).padStart(3, '0')}.png`);
     await runProcess(ffmpeg(), ['-hide_banner', '-loglevel', 'error', '-framerate', '1', '-i', join(staging, '%04d.png'), '-vf', `tile=${columns}x${rows}:padding=8:margin=8:color=white`, '-frames:v', '1', output], {
-      timeoutMs: 120_000, category: 'render', ...(signal === undefined ? {} : {signal}),
+      timeoutMs: 120_000, category: 'render',
     });
     await rm(staging, {recursive: true, force: true});
     sheets.push(output);
@@ -159,7 +161,7 @@ export interface ReviewFramesResult {
  * goes to .json-video-work/<project-id>/final-frames/<lock-hash>/ so the
  * immutable render directory and its manifest stay untouched.
  */
-export async function extractReviewFrames(options: {outputDirectory: string; signal?: AbortSignal}): Promise<ReviewFramesResult> {
+export async function extractReviewFrames(options: {outputDirectory: string}): Promise<ReviewFramesResult> {
   const outputDirectory = resolve(options.outputDirectory);
   const lock = await readJson<ProjectLock>(join(outputDirectory, 'project.lock.json'));
   const video = join(outputDirectory, 'video.mp4');
@@ -192,24 +194,24 @@ export async function extractReviewFrames(options: {outputDirectory: string; sig
   await mkdir(framesDirectory, {recursive: true});
 
   const plan = planReviewFrames(lock);
-  await extractFrames(video, plan.uniqueFrames, framesDirectory, options.signal);
+  await extractFrames(video, plan.uniqueFrames, lock.fps, framesDirectory);
   const framePath = (frame: number) => join(framesDirectory, `f${frame}.png`);
 
   const SCENES_PER_SHEET = 4;
   const sceneCells = plan.scenes.flatMap((scene) => scene.frames.map(framePath));
-  const scenePaths = await tileSheets(sceneCells, 3, SCENES_PER_SHEET, directory, 'scenes', options.signal);
+  const scenePaths = await tileSheets(sceneCells, 3, SCENES_PER_SHEET, directory, 'scenes');
   const BOUNDARIES_PER_SHEET = 6;
   const boundaryCells = plan.boundaries.flatMap((boundary) => boundary.frames.map(framePath));
-  const boundaryPaths = boundaryCells.length ? await tileSheets(boundaryCells, BOUNDARY_OFFSETS.length, BOUNDARIES_PER_SHEET, directory, 'continuing', options.signal) : [];
+  const boundaryPaths = boundaryCells.length ? await tileSheets(boundaryCells, BOUNDARY_OFFSETS.length, BOUNDARIES_PER_SHEET, directory, 'continuing') : [];
   const TRANSITIONS_PER_SHEET = 6;
   const transitionCells = plan.transitions.flatMap((item) => item.frames.map(framePath));
-  const transitionPaths = transitionCells.length ? await tileSheets(transitionCells, TRANSITION_OFFSETS.length, TRANSITIONS_PER_SHEET, directory, 'page-change', options.signal) : [];
+  const transitionPaths = transitionCells.length ? await tileSheets(transitionCells, TRANSITION_OFFSETS.length, TRANSITIONS_PER_SHEET, directory, 'page-change') : [];
   const MOTION_PER_SHEET = 6;
   const motionCells = plan.motion.flatMap((item) => item.frames.map(framePath));
-  const motionPaths = motionCells.length ? await tileSheets(motionCells, MOTION_OFFSETS.length, MOTION_PER_SHEET, directory, 'motion', options.signal) : [];
+  const motionPaths = motionCells.length ? await tileSheets(motionCells, MOTION_OFFSETS.length, MOTION_PER_SHEET, directory, 'motion') : [];
   const CUES_PER_SHEET = 6;
   const cueCells = plan.cues.flatMap((item) => item.frames.map(framePath));
-  const cuePaths = cueCells.length ? await tileSheets(cueCells, CUE_OFFSETS.length, CUES_PER_SHEET, directory, 'cues', options.signal) : [];
+  const cuePaths = cueCells.length ? await tileSheets(cueCells, CUE_OFFSETS.length, CUES_PER_SHEET, directory, 'cues') : [];
   await rm(join(directory, 'blank.png'), {force: true});
 
   // The index stores paths relative to its own directory so it stays valid outside the container.

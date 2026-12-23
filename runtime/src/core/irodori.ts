@@ -2,7 +2,7 @@ import {mkdir, mkdtemp, readFile, rm, stat} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import type {IrodoriVoice, Speaker} from '../shared/video-types.js';
-import {AppError, throwIfAborted} from './errors.js';
+import {AppError} from './errors.js';
 import {atomicWrite, atomicWriteJson, digestFile, digestJson, ensureSafeDirectory, readJson, relativePortable, resolveInside} from './fs-safe.js';
 import {probeMedia} from './media.js';
 import {runProcess} from './process.js';
@@ -97,12 +97,13 @@ export class IrodoriClient {
     this.cacheRoot = options.cacheRoot;
     this.workspaceRoot = options.workspaceRoot;
     // Synthesis runs on the CPU, and requests wait for the one before them.
-    this.timeoutMs = options.timeoutMs ?? 600_000;
+    // Node's fetch gives up at 300 s by itself.
+    this.timeoutMs = options.timeoutMs ?? 290_000;
     this.referencePath = options.referencePath;
   }
 
-  async voices(signal?: AbortSignal): Promise<{version: string; voices: string[]}> {
-    this.voicesPromise ??= this.request('/voices', {method: 'GET'}, signal).then(async (response) => await response.json() as {version: string; voices: string[]});
+  async voices(): Promise<{version: string; voices: string[]}> {
+    this.voicesPromise ??= this.request('/voices', {method: 'GET'}).then(async (response) => await response.json() as {version: string; voices: string[]});
     try {
       return await this.voicesPromise;
     } catch (error) {
@@ -111,8 +112,8 @@ export class IrodoriClient {
     }
   }
 
-  async synthesize(text: string, speaker: Speaker, signal?: AbortSignal): Promise<SynthesizedVoice> {
-    const plan = await this.plan(text, speaker, signal);
+  async synthesize(text: string, speaker: Speaker): Promise<SynthesizedVoice> {
+    const plan = await this.plan(text, speaker);
     const {engineVersion, cacheKey, voice, speakerName} = plan;
     const {audioPath, metadataPath} = await this.cachePaths(cacheKey, true);
     const result = (metadata: VoiceCacheMetadata, cacheHit: boolean): SynthesizedVoice => ({
@@ -122,20 +123,20 @@ export class IrodoriClient {
     const cached = await this.cached(audioPath, metadataPath, {engineVersion, cacheKey, text});
     if (cached) return result(cached, true);
 
-    if (speaker.voice?.referenceAssetId) await this.registerReference(speaker.voice.referenceAssetId, voice, signal);
+    if (speaker.voice?.referenceAssetId) await this.registerReference(speaker.voice.referenceAssetId, voice);
     const {style, speedScale, volumeScale, seed} = voiceParameters(speaker);
     const response = await this.request('/synthesis', {
       method: 'POST',
       headers: {'content-type': 'application/json'},
       body: JSON.stringify({text, voice, style, speed: speedScale, volume: volumeScale, seed}),
-    }, signal);
+    });
     const spoken = await response.json() as {audio?: unknown; sentences?: unknown};
     const bytes = Buffer.from(typeof spoken.audio === 'string' ? spoken.audio : '', 'base64');
     if (bytes.byteLength === 0 || !validSentences(spoken.sentences)) {
       throw new AppError('IRODORI_INVALID_AUDIO', 'Irodori-TTS returned no usable audio.', {category: 'dependency', retryable: true});
     }
     await atomicWrite(audioPath, bytes, {overwrite: true});
-    const media = await probeMedia(audioPath, signal === undefined ? {} : {signal});
+    const media = await probeMedia(audioPath);
     if (media.durationMs === undefined) {
       throw new AppError('IRODORI_AUDIO_DURATION_MISSING', 'Generated WAV has no measurable duration.', {category: 'dependency'});
     }
@@ -147,10 +148,9 @@ export class IrodoriClient {
     return result(metadata, false);
   }
 
-  async plan(text: string, speaker: Speaker, signal?: AbortSignal): Promise<VoiceSynthesisPlan> {
-    throwIfAborted(signal);
+  async plan(text: string, speaker: Speaker): Promise<VoiceSynthesisPlan> {
     if (!speaker.voice) throw new AppError('VOICE_NOT_CONFIGURED', `Speaker ${speaker.id} has no Irodori-TTS voice.`, {category: 'schema'});
-    const {version: engineVersion, voices} = await this.voices(signal);
+    const {version: engineVersion, voices} = await this.voices();
     const {referenceAssetId} = speaker.voice;
     const voice = referenceAssetId ? await digestFile(await this.reference(referenceAssetId)) : speaker.voice.voice ?? DEFAULT_VOICE;
     if (!referenceAssetId && !voices.includes(voice)) {
@@ -198,26 +198,24 @@ export class IrodoriClient {
     return this.referencePath(assetId);
   }
 
-  private async registerReference(assetId: string, voice: string, signal?: AbortSignal): Promise<void> {
-    if ((await this.voices(signal)).voices.includes(voice)) return;
+  private async registerReference(assetId: string, voice: string): Promise<void> {
+    if ((await this.voices()).voices.includes(voice)) return;
     const directory = await mkdtemp(resolve(tmpdir(), 'json-video-reference-'));
     try {
       const wav = resolve(directory, 'reference.wav');
       // Two minutes is the longest reference the model takes.
-      await runProcess(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-v', 'error', '-i', await this.reference(assetId), '-vn', '-ac', '1', '-ar', '48000', '-t', '120', '-c:a', 'pcm_s16le', wav], signal === undefined ? {} : {signal});
-      await this.request(`/voices/${voice}`, {method: 'PUT', headers: {'content-type': 'audio/wav'}, body: await readFile(wav)}, signal);
+      await runProcess(process.env.FFMPEG_PATH ?? 'ffmpeg', ['-v', 'error', '-i', await this.reference(assetId), '-vn', '-ac', '1', '-ar', '48000', '-t', '120', '-c:a', 'pcm_s16le', wav]);
+      await this.request(`/voices/${voice}`, {method: 'PUT', headers: {'content-type': 'audio/wav'}, body: await readFile(wav)});
     } finally {
       await rm(directory, {recursive: true, force: true});
     }
     this.voicesPromise = undefined;
   }
 
-  private async request(path: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+  private async request(path: string, init: RequestInit): Promise<Response> {
     for (let attempt = 0; ; attempt += 1) {
-      throwIfAborted(signal);
-      const timeout = AbortSignal.timeout(this.timeoutMs);
       try {
-        const response = await fetch(`${this.baseUrl}${path}`, {...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout});
+        const response = await fetch(`${this.baseUrl}${path}`, {...init, signal: AbortSignal.timeout(this.timeoutMs)});
         if (response.ok) return response;
         const detail = (await response.text()).slice(0, 1000);
         const retryable = response.status === 429 || response.status >= 500;
@@ -225,9 +223,9 @@ export class IrodoriClient {
           throw new AppError('IRODORI_REQUEST_FAILED', `Irodori-TTS returned HTTP ${response.status}: ${detail}`, {category: 'dependency', retryable});
         }
       } catch (error) {
-        throwIfAborted(signal);
         if (error instanceof AppError) throw error;
-        if (attempt === 2) {
+        // The server is still working on a request that timed out; sending it again only doubles the queue.
+        if (attempt === 2 || (error as Error).name === 'TimeoutError') {
           throw new AppError('IRODORI_UNAVAILABLE', `Unable to reach Irodori-TTS at ${this.baseUrl}.`, {
             category: 'dependency',
             hint: 'Start the json-video-studio-irodori container and retry.',

@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {describe, expect, it, vi} from 'vitest';
 import {validateProject} from '../src/core/schema.js';
 import {boardPaceWarnings, sceneContinuity} from '../src/render/layout.js';
-import {BoardBody} from '../src/render/board.js';
+import {BoardBody, thumbnailFontSize} from '../src/render/board.js';
 import type {ResolvedScene, VideoProject} from '../src/shared/video-types.js';
 
 const clock = vi.hoisted(() => ({frame: 0}));
@@ -80,6 +80,11 @@ describe('board frame', () => {
     expect(paced([12], [board(0, {rows: [[{kind: 'image', assetId: 'clip'}]]})], [{id: 'clip', type: 'video'}])).toEqual([]);
     const early = board(0, {rows: [[{kind: 'icon', icon: 'file', label: '台本'}, {kind: 'arrow'}, {kind: 'card', title: '完成', step: 1}]]});
     expect(paced([5], [early])).toEqual(['s0 矢印の先']);
+  });
+
+  it('shrinks a long thumbnail line instead of cutting it off', () => {
+    expect(thumbnailFontSize('短い題名', 150)).toBe(150);
+    expect(thumbnailFontSize('あ'.repeat(40), 150)).toBe(29);
   });
 
   it('shows, swaps and hides the speakers\' characters', async () => {

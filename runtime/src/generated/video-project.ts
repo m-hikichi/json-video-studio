@@ -465,7 +465,7 @@ export interface Frame {
 }
 export interface Asset {
   id: Identifier;
-  type: 'image' | 'video' | 'audio' | 'font';
+  type: 'image' | 'video' | 'audio';
   path: LocalPath;
   rights: Rights;
 }

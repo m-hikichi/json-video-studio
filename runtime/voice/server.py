@@ -1,11 +1,13 @@
 """HTTP front of irodori-cpu: speech, where each sentence ends, and the reading heard in the audio."""
 import base64
+import hashlib
 import http.server
 import io
 import json
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -22,6 +24,8 @@ RECOGNIZER = "prj-beatrice/japanese-hubert-base-phoneme-ctc-v4"
 IRODORI = "http://127.0.0.1:8081"
 VOICES = pathlib.Path("/voices")
 VERSION = subprocess.run(["irodori-cpu", "--version"], capture_output=True, text=True, check=True).stdout.strip() + f" {MODEL}"
+# Audio is cached under this version, so it also names this code and the bundled voices (registered ones are named by a hash).
+VERSION += " " + hashlib.sha256(b"".join(path.read_bytes() for path in [pathlib.Path(__file__), *sorted(VOICES.glob("*.gguf"))] if len(path.stem) != 64)).hexdigest()[:12]
 # irodori-cpu joins sentences with 0.3 s (paragraphs with 0.7 s) of digital silence.
 JOIN_SECONDS = 0.29
 VOICED_RMS = 0.16
@@ -88,6 +92,8 @@ def level(samples, volume):
 
 
 def synthesize(request):
+    if engine.poll() is not None:
+        start_engine()
     body = {"model": MODEL, "input": request["text"], "voice": request["voice"], "response_format": "wav",
             "seed": request.get("seed", 0), "speed": request.get("speed", 1)}
     if request.get("style"):
@@ -162,7 +168,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if made.returncode:
                         target.unlink(missing_ok=True)
                         return self.reply(400, {"error": made.stderr[-1000:]})
-                    start_engine()
+                    try:
+                        start_engine()
+                    except RuntimeError:
+                        # A voice the engine cannot load would stop every later start.
+                        target.unlink()
+                        raise
             self.reply(200, {"voice": match[1]})
         except ValueError as error:
             self.reply(400, {"error": str(error)})
@@ -170,6 +181,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(500, {"error": str(error)})
 
 
+def check():
+    """Run while the image is built: subtitle times rely on the silence irodori-cpu puts between sentences."""
+    request = {"text": "こんにちは。今日は晴れです。", "voice": "zundamon"}
+    for _ in range(2):
+        spoken = synthesize(request)["sentences"]
+        assert len(spoken) == 2 and all(sentence["heard"] for sentence in spoken), spoken
+        # The second round must bring a dead engine back.
+        engine.kill()
+        engine.wait()
+
+
 if __name__ == "__main__":
     start_engine()
+    if "--check" in sys.argv:
+        check()
+        sys.exit()
     http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

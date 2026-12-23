@@ -24,22 +24,6 @@ export interface SceneContinuity {
 }
 
 /**
- * Keep the usual eight-frame fades, without invalid interpolation ranges on short scenes.
- * Edges shared with a scene that keeps the same layout stay fully opaque.
- */
-export const sceneOpacity = (
-  frame: number,
-  durationInFrames: number,
-  continuity: SceneContinuity = {fromPrevious: false, toNext: false},
-): number => {
-  if (durationInFrames <= 2) return 1;
-  const fadeFrames = Math.min(8, Math.floor((durationInFrames - 1) / 2));
-  const fadeIn = continuity.fromPrevious ? 1 : frame / fadeFrames;
-  const fadeOut = continuity.toNext ? 1 : (durationInFrames - frame) / fadeFrames;
-  return Math.max(0, Math.min(1, fadeIn, fadeOut));
-};
-
-/**
  * Page changes cut to the next page with a short fade-in: the outgoing page
  * stays fully readable until its last frame, and the incoming page is readable
  * within PAGE_FADE_IN_FRAMES of its narration starting. Only the final scene of
@@ -370,8 +354,6 @@ export const createSubtitleLayoutStyles = (
   };
 };
 
-const JAPANESE_WIDE_CHARACTER = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff]/u;
-
 export const estimateTextLines = (
   text: string,
   maxWidthPx: number,
@@ -381,33 +363,15 @@ export const estimateTextLines = (
   const averageCharacterWidth = fontSizePx * 0.56;
   const explicitLines = text.split(/\r?\n/u);
   return explicitLines.reduce((total, line) => {
-    const units = Array.from(line).reduce(
-      (sum, character) => sum + (JAPANESE_WIDE_CHARACTER.test(character) ? 1 : 0.5),
-      0,
-    );
-    return total + Math.max(1, Math.ceil((units * fontSizePx) / Math.max(maxWidthPx, averageCharacterWidth)));
+    return total + Math.max(1, Math.ceil((textUnits(line) * fontSizePx) / Math.max(maxWidthPx, averageCharacterWidth)));
   }, 0);
 };
 
 export const collectLayoutWarnings = (project: VideoProject): LayoutWarning[] => {
   const warnings: LayoutWarning[] = [];
-  const subtitleFontSize = project.theme.subtitleStyle?.fontSize ?? 48;
-  const subtitleMaxLines = project.theme.subtitleStyle?.maxLines ?? 2;
 
   for (const section of project.sections) {
     for (const scene of section.scenes) {
-      const subtitle = scene.subtitle ?? scene.text ?? '';
-      // A subtitle that is split into cues is judged by its longest cue, as it is shown.
-      const shown = (project.theme.subtitleStyle?.split ?? 'auto') === 'auto' ? splitSubtitle(subtitle, subtitleLineUnits(project), subtitleMaxLines) : [subtitle];
-      if (shown.some((cue) => estimateTextLines(cue, 1540, subtitleFontSize) > subtitleMaxLines)) {
-        warnings.push({
-          sceneId: scene.id,
-          field: 'subtitle',
-          message: `字幕が${subtitleMaxLines}行を超える可能性があります`,
-          severity: 'warning',
-        });
-      }
-
       const visual = scene.visual;
       if ('title' in visual && typeof visual.title === 'string' && estimateTextLines(visual.title, 1500, 86) > 3) {
         warnings.push({
@@ -556,7 +520,7 @@ export const metricPolylinePoints = (
   if (values.length === 0) return '';
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const range = Math.max(1, max - min);
+  const range = max - min || 1;
   return values
     .map((value, index) => {
       const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;

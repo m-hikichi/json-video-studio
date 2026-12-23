@@ -44,7 +44,7 @@
 }
 ```
 
-終了コードは`0`成功、`2`Schema/設定、`3`依存/Irodori-TTS、`4`render、`5`policy/security、`130`cancelである。
+終了コードは`0`成功、`2`Schema/設定、`3`依存/Irodori-TTS、`4`render、`5`policy/securityである。
 
 ## 字幕と音声の同期
 

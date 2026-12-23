@@ -7,7 +7,7 @@ import type {
   Speaker,
   VideoProject,
 } from '../shared/video-types.js';
-import {AppError, throwIfAborted} from './errors.js';
+import {AppError} from './errors.js';
 import {atomicWriteJson, atomicWrite, digestFile, digestJson, ensureSafeDirectory, relativePortable, resolveInside} from './fs-safe.js';
 import {inspectAsset} from './media.js';
 import {claimProjectDirectory, ProjectService} from './project.js';
@@ -18,8 +18,8 @@ import {pronunciationWarnings, resolveSpeechText} from './speech.js';
 import {spokenCueLengths, splitSubtitle, subtitleLineUnits, timeSubtitleCues} from '../render/layout.js';
 
 export interface VoiceProvider {
-  synthesize(text: string, speaker: Speaker, signal?: AbortSignal): Promise<SynthesizedVoice>;
-  plan?(text: string, speaker: Speaker, signal?: AbortSignal): Promise<VoiceSynthesisPlan>;
+  synthesize(text: string, speaker: Speaker): Promise<SynthesizedVoice>;
+  plan?(text: string, speaker: Speaker): Promise<VoiceSynthesisPlan>;
 }
 
 export interface ResolveProgress {
@@ -34,7 +34,6 @@ export interface ResolveOptions {
   cacheRoot?: string;
   runtimeVersions?: ProjectLock['runtime'];
   dryRun?: boolean;
-  signal?: AbortSignal;
   voiceProvider?: VoiceProvider;
   onProgress?: (event: ResolveProgress) => void;
 }
@@ -183,7 +182,6 @@ function voiceLockedAsset(sceneId: string, text: string, speaker: Speaker, voice
 }
 
 export async function resolveProject(options: ResolveOptions): Promise<ResolvePlan | ResolveResult> {
-  throwIfAborted(options.signal);
   const service = new ProjectService({
     workspaceRoot: options.workspaceRoot,
     ...(options.schemaPath === undefined ? {} : {schemaPath: options.schemaPath}),
@@ -207,7 +205,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
   const dryAudioDurations = new Map<string, number>();
   if (options.dryRun) {
     for (const asset of project.assets.filter((item) => item.type === 'audio')) {
-      const inspected = await inspectAsset(asset, projectRoot, options.signal === undefined ? {} : {signal: options.signal});
+      const inspected = await inspectAsset(asset, projectRoot);
       if (inspected.durationMs !== undefined) dryAudioDurations.set(asset.id, inspected.durationMs);
     }
   }
@@ -227,7 +225,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
           }
         } else {
           const planned = options.dryRun && voiceProvider.plan
-            ? await voiceProvider.plan(speechText, speaker, options.signal)
+            ? await voiceProvider.plan(speechText, speaker)
             : undefined;
           estimatedSceneMs = planned?.durationMs
             ?? Math.max(600, Math.ceil((speechText.length / (5 * (speaker.voice.speedScale ?? speaker.speed ?? 1))) * 1000));
@@ -269,8 +267,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
   notify(options, 0.02, '素材を検査しています');
   const lockedAssets: LockedAsset[] = [];
   for (const [index, asset] of project.assets.entries()) {
-    throwIfAborted(options.signal);
-    lockedAssets.push(await inspectAsset(asset, projectRoot, options.signal === undefined ? {} : {signal: options.signal}));
+    lockedAssets.push(await inspectAsset(asset, projectRoot));
     notify(options, 0.05 + ((index + 1) / Math.max(1, project.assets.length)) * 0.2, `素材 ${index + 1}/${project.assets.length}`);
   }
   const lockedById = new Map(lockedAssets.map((asset) => [asset.id, asset]));
@@ -284,7 +281,6 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
 
   for (const section of project.sections) {
     for (const scene of section.scenes) {
-      throwIfAborted(options.signal);
       sceneNumber += 1;
       let audioDurationMs = 0;
       let resolvedAudioAssetId: string | undefined;
@@ -302,7 +298,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
       } else if (speechText && scene.speakerId) {
         const speaker = speakers.get(scene.speakerId);
         if (speaker?.voice) {
-          const voice = await voiceProvider.synthesize(speechText, speaker, options.signal);
+          const voice = await voiceProvider.synthesize(speechText, speaker);
           irodoriVersion = voice.engineVersion;
           sentences = voice.sentences;
           const materializedPath = resolve(materializedVoiceRoot, `${voice.cacheKey}.wav`);

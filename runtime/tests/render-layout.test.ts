@@ -7,7 +7,6 @@ import {
   effectiveDurationInFrames,
   estimateTextLines,
   metricPolylinePoints,
-  sceneOpacity,
   storyboardCellLayout,
 } from '../src/render/layout.js';
 
@@ -32,17 +31,6 @@ const project = (): VideoProject => ({
 });
 
 describe('render timeline layout', () => {
-  it.each([1, 2, 3, 8, 9, 16, 17, 100])('keeps %i-frame scenes visible with bounded fades', (duration) => {
-    const opacity = Array.from({length: duration}, (_, frame) => sceneOpacity(frame, duration));
-    expect(opacity.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)).toBe(true);
-    expect(Math.max(...opacity)).toBe(1);
-    if (duration >= 17) {
-      expect(opacity[0]).toBe(0);
-      expect(opacity[8]).toBe(1);
-      expect(opacity[duration - 1]).toBe(0.125);
-    }
-  });
-
   it('fits the entire storyboard image and subtitle area below its label', () => {
     const cell = storyboardCellLayout(1920, 1080);
     expect(cell.left).toBeGreaterThanOrEqual(0);
@@ -64,15 +52,16 @@ describe('render timeline layout', () => {
 
   it('counts Japanese wide characters more conservatively than ASCII', () => {
     expect(estimateTextLines('あ'.repeat(20), 400, 40)).toBeGreaterThan(estimateTextLines('a'.repeat(20), 400, 40));
+    expect(estimateTextLines('Ａ'.repeat(20), 400, 40)).toBe(2);
   });
 
-  it('reports oversized subtitles, bullet lists and code blocks', () => {
+  it('reports oversized bullet lists and code blocks', () => {
     const value = project();
     value.sections[0]!.scenes = [
       {id: 'subtitle', subtitle: '長い字幕'.repeat(100), durationMs: 1000, visual: {type: 'bullets', items: Array.from({length: 8}, (_, index) => String(index))}},
       {id: 'code', durationMs: 1000, visual: {type: 'code', variant: 'source', code: Array.from({length: 25}, () => 'line').join('\n')}},
     ];
-    expect(collectLayoutWarnings(value).map((warning) => warning.field)).toEqual(expect.arrayContaining(['subtitle', 'visual.items', 'visual.code']));
+    expect(collectLayoutWarnings(value).map((warning) => warning.field)).toEqual(expect.arrayContaining(['visual.items', 'visual.code']));
   });
 
   it.each([1, 2] as const)('clips subtitles to the configured %i-line box', (maxLines) => {
@@ -104,6 +93,8 @@ describe('render timeline layout', () => {
 
   it('normalizes metric line coordinates into the requested viewport', () => {
     expect(metricPolylinePoints([10, 20, 15], 100, 50)).toBe('0.0,50.0 50.0,0.0 100.0,25.0');
+    expect(metricPolylinePoints([0.1, 0.2, 0.3], 100, 50)).toBe('0.0,50.0 50.0,25.0 100.0,0.0');
+    expect(metricPolylinePoints([5, 5], 100, 50)).toBe('0.0,50.0 100.0,50.0');
     expect(metricPolylinePoints([], 100, 50)).toBe('');
   });
 });

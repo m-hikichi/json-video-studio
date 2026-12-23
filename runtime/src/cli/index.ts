@@ -169,14 +169,11 @@ program.command('resolve')
 program.command('storyboard')
   .description('render scene stills and a contact sheet')
   .argument('[project]', 'project path', 'video-project.json')
-  .option('-o, --output <directory>', 'output directory')
-  .action(async (projectPath: string, local: {output?: string}, command: Command) => {
+  .action(async (projectPath: string, _local: unknown, command: Command) => {
     const options = globalOptions(command);
     const absolute = await service(options).projectPath(projectPath, true);
-    const outputDir = local.output === undefined ? undefined : await resolveInside(workspace(options), local.output);
     const result = await storyboardProject({
       projectPath: absolute,
-      ...(outputDir === undefined ? {} : {outputDir}),
       onProgress: progress,
     });
     print(await portableWorkspaceResult(workspace(options), result, STORYBOARD_TEXT_KEYS));
@@ -185,19 +182,15 @@ program.command('storyboard')
 program.command('render')
   .description('render MP4 and thumbnail from a current lock')
   .argument('[project]', 'project path', 'video-project.json')
-  .option('-o, --output <directory>', 'output directory')
-  .action(async (projectPath: string, local: {output?: string}, command: Command) => {
+  .action(async (projectPath: string, _local: unknown, command: Command) => {
     const options = globalOptions(command);
     const projects = service(options);
     const absolute = await projects.projectPath(projectPath, true);
     const project = await readJson<VideoProject>(absolute);
     const lockPath = await projects.safeLockPath(absolute, project.meta.id, true);
-    const outputDir = local.output === undefined ? undefined : await resolveInside(workspace(options), local.output);
     const result = await renderProject({
       projectPath: absolute,
       lockPath,
-      frozenLock: true,
-      ...(outputDir === undefined ? {} : {outputDir}),
       onProgress: progress,
     });
     print(await portableWorkspaceResult(workspace(options), result, RENDER_TEXT_KEYS));

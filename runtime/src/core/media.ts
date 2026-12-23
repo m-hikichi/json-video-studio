@@ -35,14 +35,12 @@ export const ALLOWED_EXTENSIONS: Record<AssetType, ReadonlySet<string>> = {
   image: new Set(['.png', '.jpg', '.jpeg', '.webp']),
   video: new Set(['.mp4', '.webm', '.mov']),
   audio: new Set(['.wav', '.mp3', '.m4a', '.ogg']),
-  font: new Set(['.ttf', '.otf', '.woff2']),
 };
 
 const MAX_SIZE: Record<AssetType, number> = {
   image: 50 * 1024 * 1024,
   video: 2 * 1024 * 1024 * 1024,
   audio: 500 * 1024 * 1024,
-  font: 20 * 1024 * 1024,
 };
 
 export const EXTENSION_MIME = new Map<string, string>([
@@ -57,9 +55,6 @@ export const EXTENSION_MIME = new Map<string, string>([
   ['.mp3', 'audio/mpeg'],
   ['.m4a', 'audio/mp4'],
   ['.ogg', 'audio/ogg'],
-  ['.ttf', 'font/ttf'],
-  ['.otf', 'font/otf'],
-  ['.woff2', 'font/woff2'],
 ]);
 
 /** Detect supported media from bytes rather than trusting a filename or upload header. */
@@ -80,9 +75,6 @@ export async function sniffMediaMime(filename: string): Promise<string | undefin
       if (header.subarray(8, 12).toString('ascii') === 'qt  ') return 'video/quicktime';
       return extname(filename).toLowerCase() === '.m4a' ? 'audio/mp4' : 'video/mp4';
     }
-    if (header.subarray(0, 4).equals(Buffer.from([0x00, 0x01, 0x00, 0x00])) || header.subarray(0, 4).toString('ascii') === 'true') return 'font/ttf';
-    if (header.subarray(0, 4).toString('ascii') === 'OTTO') return 'font/otf';
-    if (header.subarray(0, 4).toString('ascii') === 'wOF2') return 'font/woff2';
     return undefined;
   } finally {
     await handle.close();
@@ -97,14 +89,13 @@ function milliseconds(value?: string): number | undefined {
 
 export async function probeMedia(
   path: string,
-  options: {signal?: AbortSignal; ffprobePath?: string} = {},
+  options: {ffprobePath?: string} = {},
 ): Promise<MediaInspection> {
   const file = await stat(path);
   const result = await runProcess(options.ffprobePath ?? process.env.FFPROBE_PATH ?? 'ffprobe', [
     '-v', 'error', '-show_format', '-show_streams', '-of', 'json', path,
   ], {
     timeoutMs: 30_000,
-    ...(options.signal === undefined ? {} : {signal: options.signal}),
   });
   let probe: ProbeOutput;
   try {
@@ -142,7 +133,7 @@ export async function probeMedia(
 export async function inspectAsset(
   asset: VideoAsset,
   workspaceRoot: string,
-  options: {signal?: AbortSignal; ffprobePath?: string} = {},
+  options: {ffprobePath?: string} = {},
 ): Promise<LockedAsset> {
   const absolute = await resolveInside(workspaceRoot, asset.path, {mustExist: true});
   const extension = extname(absolute).toLowerCase();
@@ -158,24 +149,7 @@ export async function inspectAsset(
       category: 'policy',
     });
   }
-  let details: MediaInspection;
-  if (asset.type === 'font') {
-    const handle = await open(absolute, 'r');
-    try {
-      const header = Buffer.alloc(4);
-      await handle.read(header, 0, 4, 0);
-      const signature = header.toString('ascii');
-      const valid = extension === '.ttf'
-        ? header.equals(Buffer.from([0x00, 0x01, 0x00, 0x00])) || signature === 'true'
-        : extension === '.otf' ? signature === 'OTTO' : signature === 'wOF2';
-      if (!valid) throw new AppError('FONT_SIGNATURE_REJECTED', `${asset.path} does not match its declared font format.`, {category: 'policy'});
-    } finally {
-      await handle.close();
-    }
-    details = {path: absolute, mime: EXTENSION_MIME.get(extension) ?? 'application/octet-stream', sizeBytes: file.size, codecs: [], streamTypes: []};
-  } else {
-    details = await probeMedia(absolute, options);
-  }
+  const details = await probeMedia(absolute, options);
   assertExpectedMedia(asset.type, details, asset.path);
   return {
     id: asset.id,
@@ -195,14 +169,14 @@ export async function inspectAsset(
 export function assertExpectedMedia(type: AssetType, details: MediaInspection, path: string): void {
   const {mime} = details;
   const expectedMime = EXTENSION_MIME.get(extname(path).toLowerCase());
-  if (type !== 'font' && expectedMime !== mime) {
+  if (expectedMime !== mime) {
     throw new AppError('ASSET_MIME_MISMATCH', `${path} has ${mime} bytes but its extension declares ${expectedMime ?? 'an unsupported format'}.`, {
       category: 'policy',
       hint: 'Do not rename media to a different extension; convert it to the declared format.',
     });
   }
   const expected = `${type}/`;
-  if (type !== 'font' && !mime.startsWith(expected)) {
+  if (!mime.startsWith(expected)) {
     throw new AppError('ASSET_MIME_MISMATCH', `${path} is ${mime}, expected ${expected}*.`, {
       category: 'policy',
       hint: 'Use a supported file extension matching the actual media type.',

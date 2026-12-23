@@ -81,6 +81,10 @@ describe('json-video CLI', () => {
       await expect(cli(...speech)).resolves.toMatchObject({cacheHit: true, audioPath: spoken.audioPath});
       expect(requests.filter((path) => path === '/synthesis')).toHaveLength(1);
 
+      await expect(cli('inspect', spoken.audioPath)).resolves.toMatchObject({mediaPath: spoken.audioPath, audio: {channels: 1}});
+      await expect(cli('inspect', 'demo')).rejects.toMatchObject({code: 2});
+      await expect(cli('inspect', '../data')).rejects.toMatchObject({code: 5});
+
       await expect(cli(...speech, '--voice', 'metan')).rejects.toMatchObject({code: 3});
       await expect(cli(...speech, '--volume', '9')).rejects.toMatchObject({code: 2});
     } finally {

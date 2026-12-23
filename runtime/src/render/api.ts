@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bundle} from '@remotion/bundler';
-import {makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import {openBrowser, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import type {ProjectLock, RenderArtifacts, VideoProject} from '../shared/video-types.js';
 import {isReviewSchemaV2, reviewGatesPass, reviewIssuesPass} from '../shared/review.js';
 import {blankLayoutWarnings, boardOverflowWarnings, measureLayout, type LayoutMetric} from './layout-metrics.js';
@@ -12,7 +12,7 @@ import {hasPassingNarrationReview} from '../shared/narration-review.js';
 import {resolveSafeAssetPath, stageRenderAssets} from './assets.js';
 import type {RemotionRenderInput} from './composition.js';
 import {boardPaceWarnings, collectLayoutWarnings, isBoardFrame} from './layout.js';
-import {AppError, throwIfAborted} from '../core/errors.js';
+import {AppError} from '../core/errors.js';
 import {digestJson} from '../core/fs-safe.js';
 import {claimProjectDirectory} from '../core/project.js';
 import {assertRenderedMedia, canonicalLockHash, contactSheetName, inspectOutput, SCENES_PER_CONTACT_SHEET, storyboardFiles, storyboardSceneName, writeArtifactManifest, type MediaInspection} from './inspection.js';
@@ -33,12 +33,7 @@ export interface CommonRenderOptions {
   projectPath: string;
   lockPath?: string;
   outputDir?: string;
-  signal?: AbortSignal;
   onProgress?: (progress: RenderProgress) => void;
-}
-
-export interface RenderProjectOptions extends CommonRenderOptions {
-  frozenLock?: boolean;
 }
 
 interface ReviewGateRecord {
@@ -280,22 +275,6 @@ const stageFrozenLock = async (temporaryOutput: string, lock: ProjectLock): Prom
   );
 };
 
-const renderStillWithSignal = async (
-  renderOptions: Parameters<typeof renderStill>[0],
-  signal?: AbortSignal,
-): Promise<void> => {
-  throwIfAborted(signal);
-  const {cancelSignal, cancel} = makeCancelSignal();
-  const abort = () => cancel();
-  signal?.addEventListener('abort', abort, {once: true});
-  try {
-    await renderStill({...renderOptions, cancelSignal});
-    throwIfAborted(signal);
-  } finally {
-    signal?.removeEventListener('abort', abort);
-  }
-};
-
 const createTemporaryOutput = async (outputDirectory: string): Promise<string> => {
   const parent = path.dirname(outputDirectory);
   const prefix = `.${path.basename(outputDirectory)}.tmp-`;
@@ -325,7 +304,7 @@ const storyboardResult = (outputDirectory: string, project: VideoProject, sceneN
  * instead of failing: a caller that lost the job result (restarted session)
  * can re-run storyboard and still get the measured layout.
  */
-const existingStoryboard = async (outputDirectory: string, project: VideoProject, lock: ProjectLock, signal?: AbortSignal): Promise<StoryboardResult | undefined> => {
+const existingStoryboard = async (outputDirectory: string, project: VideoProject, lock: ProjectLock): Promise<StoryboardResult | undefined> => {
   const {sceneNames, contactSheetNames, required} = storyboardFiles(lock);
   try {
     await Promise.all(required.map((name) => checkStoryboardImage(path.join(outputDirectory, name))));
@@ -333,25 +312,10 @@ const existingStoryboard = async (outputDirectory: string, project: VideoProject
     return undefined;
   }
   const stills = sceneNames.map((name) => path.join(outputDirectory, name));
-  return storyboardResult(outputDirectory, project, sceneNames, contactSheetNames, await measureLayout(project, lock.scenes, stills, signal), lock.scenes);
-};
-
-/** @internal Atomic publication boundary shared by storyboard and final render. */
-export const commitOutputDirectory = async (
-  temporaryOutput: string,
-  outputDirectory: string,
-  signal?: AbortSignal,
-): Promise<void> => {
-  throwIfAborted(signal);
-  await rename(temporaryOutput, outputDirectory);
-  if (signal?.aborted) {
-    await rm(outputDirectory, {recursive: true, force: true});
-    throwIfAborted(signal);
-  }
+  return storyboardResult(outputDirectory, project, sceneNames, contactSheetNames, await measureLayout(project, lock.scenes, stills), lock.scenes);
 };
 
 export const storyboardProject = async (options: CommonRenderOptions): Promise<StoryboardResult> => {
-  throwIfAborted(options.signal);
   notify(options, 'prepare', 0.01, 'プロジェクトを読み込んでいます');
   const {project, lock, projectRoot} = await loadInputs(options, false);
   if (!project.outputs.storyboard) throw new AppError('OUTPUT_DISABLED', 'outputs.storyboardが無効です', {category: 'schema'});
@@ -359,7 +323,7 @@ export const storyboardProject = async (options: CommonRenderOptions): Promise<S
   const outputDirectory = path.resolve(options.outputDir ?? path.join(projectRoot, '.json-video-work', project.meta.id, 'storyboard', lock?.lockHash ?? 'preview'));
   await assertSafeOutputDirectory(projectRoot, outputDirectory);
   if (options.outputDir === undefined && lock) {
-    const existing = await existingStoryboard(outputDirectory, project, lock, options.signal);
+    const existing = await existingStoryboard(outputDirectory, project, lock);
     if (existing) return existing;
   }
   // The lock-less preview is a scratch picture of the current draft, so it is replaced.
@@ -390,16 +354,15 @@ export const storyboardProject = async (options: CommonRenderOptions): Promise<S
 
     if (scenes.length) {
       for (const [index, scene] of scenes.entries()) {
-        throwIfAborted(options.signal);
         const target = path.join(temporaryOutput, storyboardSceneName(index, scene.id));
         const representativeFrame = representativeStoryboardFrame(scene, main.durationInFrames);
-        await renderStillWithSignal({composition: main, serveUrl, output: target, inputProps, frame: representativeFrame, imageFormat: 'png', ...shared}, options.signal);
+        await renderStill({composition: main, serveUrl, output: target, inputProps, frame: representativeFrame, imageFormat: 'png', ...shared});
         storyboard.push(target);
         notify(options, 'storyboard', 0.25 + ((index + 1) / scenes.length) * 0.55, `storyboard ${index + 1}/${scenes.length}`);
       }
     } else {
       const previewTarget = path.join(temporaryOutput, '001-preview.png');
-      await renderStillWithSignal({composition: main, serveUrl, output: previewTarget, inputProps, frame: 0, imageFormat: 'png', ...shared}, options.signal);
+      await renderStill({composition: main, serveUrl, output: previewTarget, inputProps, frame: 0, imageFormat: 'png', ...shared});
       storyboard.push(previewTarget);
     }
 
@@ -411,16 +374,16 @@ export const storyboardProject = async (options: CommonRenderOptions): Promise<S
       // Remotion renders a selected composition with the props it was selected
       // with, so every contact-sheet page needs its own selection.
       const storyboardComposition = await selectComposition({serveUrl, id: 'JsonVideoStoryboard', inputProps: pageInput, ...shared});
-      await renderStillWithSignal({composition: storyboardComposition, serveUrl, output: path.join(temporaryOutput, name), inputProps: pageInput, imageFormat: 'png', ...shared}, options.signal);
+      await renderStill({composition: storyboardComposition, serveUrl, output: path.join(temporaryOutput, name), inputProps: pageInput, imageFormat: 'png', ...shared});
       contactSheetNames.push(name);
     }
     const thumbnailComposition = await selectComposition({serveUrl, id: 'JsonVideoThumbnail', inputProps, ...shared});
     const thumbnailPreviewTemp = path.join(temporaryOutput, 'thumbnail-preview.png');
-    await renderStillWithSignal({composition: thumbnailComposition, serveUrl, output: thumbnailPreviewTemp, inputProps, imageFormat: 'png', ...shared}, options.signal);
+    await renderStill({composition: thumbnailComposition, serveUrl, output: thumbnailPreviewTemp, inputProps, imageFormat: 'png', ...shared});
     // Measured before the directory is committed, so no scratch file can end up in the storyboard.
-    const layoutMetrics = scenes.length ? await measureLayout(project, scenes, storyboard, options.signal) : [];
+    const layoutMetrics = scenes.length ? await measureLayout(project, scenes, storyboard) : [];
 
-    await commitOutputDirectory(temporaryOutput, outputDirectory, options.signal);
+    await rename(temporaryOutput, outputDirectory);
     committed = true;
     notify(options, 'complete', 1, 'storyboardを生成しました');
     return storyboardResult(outputDirectory, project, storyboard.map((source) => path.basename(source)), contactSheetNames, layoutMetrics, lock?.scenes ?? []);
@@ -429,15 +392,12 @@ export const storyboardProject = async (options: CommonRenderOptions): Promise<S
   }
 };
 
-export const renderProject = async (options: RenderProjectOptions): Promise<RenderArtifacts & {inspection: MediaInspection; warnings: ReturnType<typeof collectLayoutWarnings>}> => {
-  throwIfAborted(options.signal);
+export const renderProject = async (options: CommonRenderOptions): Promise<RenderArtifacts & {inspection: MediaInspection; warnings: ReturnType<typeof collectLayoutWarnings>}> => {
   notify(options, 'prepare', 0.01, 'プロジェクトとlockを確認しています');
   const {project, lock, projectRoot} = await loadInputs(options, true);
   if (!lock) throw new AppError('LOCK_MISSING', 'lockが必要です', {category: 'schema'});
   if (!project.outputs.video) throw new AppError('OUTPUT_DISABLED', 'outputs.videoが無効です', {category: 'schema'});
-  if (options.frozenLock !== false && canonicalProjectDigest(project) !== lock.projectDigest) {
-    throw new AppError('LOCK_STALE', 'project.lock.jsonが古いため、resolveをやり直してください', {category: 'schema'});
-  }
+  assertCurrentProjectLock(project, lock);
   await assertPassingReview(projectRoot, project.meta.id, lock.lockHash);
   await assertPassingNarrationReview(projectRoot, project.meta.id, lock);
   const runtimeMismatches = assertRuntimeMatchesLock(await collectRuntimeVersions(), lock.runtime);
@@ -471,41 +431,32 @@ export const renderProject = async (options: RenderProjectOptions): Promise<Rend
         {category: 'render'},
       );
     }
-    const {cancelSignal, cancel} = makeCancelSignal();
-    const abort = () => cancel();
-    options.signal?.addEventListener('abort', abort, {once: true});
-    try {
-      notify(options, 'render', 0.25, 'MP4をレンダーしています');
-      await renderMedia({
-        composition,
-        serveUrl,
-        codec: 'h264',
-        audioCodec: 'aac',
-        pixelFormat: 'yuv420p',
-        imageFormat: 'png',
-        colorSpace: 'bt709',
-        crf: 18,
-        x264Preset: 'medium',
-        enforceAudioTrack: true,
-        outputLocation: path.join(temporaryOutput, 'video.mp4'),
-        inputProps,
-        cancelSignal,
-        ...browserOptions(),
-        onProgress: ({progress}) => notify(options, 'render', 0.25 + progress * 0.58, `MP4 ${Math.round(progress * 100)}%`),
-      });
-    } finally {
-      options.signal?.removeEventListener('abort', abort);
-    }
-    throwIfAborted(options.signal);
+    notify(options, 'render', 0.25, 'MP4をレンダーしています');
+    await renderMedia({
+      composition,
+      serveUrl,
+      codec: 'h264',
+      audioCodec: 'aac',
+      pixelFormat: 'yuv420p',
+      imageFormat: 'png',
+      colorSpace: 'bt709',
+      crf: 18,
+      x264Preset: 'medium',
+      enforceAudioTrack: true,
+      outputLocation: path.join(temporaryOutput, 'video.mp4'),
+      inputProps,
+      ...browserOptions(),
+      onProgress: ({progress}) => notify(options, 'render', 0.25 + progress * 0.58, `MP4 ${Math.round(progress * 100)}%`),
+    });
 
     if (project.outputs.thumbnail) {
       notify(options, 'thumbnail', 0.86, 'サムネイルを生成しています');
       const thumbnailComposition = await selectComposition({serveUrl, id: 'JsonVideoThumbnail', inputProps, ...browserOptions()});
-      await renderStillWithSignal({composition: thumbnailComposition, serveUrl, output: path.join(temporaryOutput, 'thumbnail.png'), inputProps, imageFormat: 'png', ...browserOptions()}, options.signal);
+      await renderStill({composition: thumbnailComposition, serveUrl, output: path.join(temporaryOutput, 'thumbnail.png'), inputProps, imageFormat: 'png', ...browserOptions()});
     }
 
     notify(options, 'inspect', 0.94, '出力を検査しています');
-    const inspection = await inspectOutput({mediaPath: path.join(temporaryOutput, 'video.mp4'), ...(options.signal ? {signal: options.signal} : {})});
+    const inspection = await inspectOutput({mediaPath: path.join(temporaryOutput, 'video.mp4')});
     assertRenderedMedia(inspection, lock.totalFrames / lock.fps, lock.fps);
     const report = path.join(outputDirectory, 'render-report.json');
     await writeFile(path.join(temporaryOutput, 'render-report.json'), `${JSON.stringify({
@@ -521,7 +472,7 @@ export const renderProject = async (options: RenderProjectOptions): Promise<Rend
     const companionPaths = await stageResolveArtifacts(project, lock, temporaryOutput);
     await stageFrozenLock(temporaryOutput, lock);
     await writeArtifactManifest(temporaryOutput, project, lock);
-    await commitOutputDirectory(temporaryOutput, outputDirectory, options.signal);
+    await rename(temporaryOutput, outputDirectory);
     committed = true;
     notify(options, 'complete', 1, 'レンダーが完了しました');
     const storyboardDirectory = path.join(outputDirectory, 'storyboard');
