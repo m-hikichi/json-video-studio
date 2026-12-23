@@ -1,0 +1,48 @@
+{
+  "name": "json-video-studio-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "json-video": "dist/cli/index.js"
+  },
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": false
+  },
+  "scripts": {
+    "build": "npm run generate:types && tsc -p tsconfig.json",
+    "generate:types": "node scripts/generate-types.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/cli/index.js",
+    "dev": "tsx src/cli/index.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.503",
+    "@remotion/media": "4.0.503",
+    "@remotion/renderer": "4.0.503",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "commander": "^14.0.1",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "remotion": "4.0.503"
+  },
+  "overrides": {
+    "nanoid": "3.3.17"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "@types/react": "^19.1.16",
+    "@types/react-dom": "^19.1.9",
+    "json-schema-to-typescript": "^15.0.4",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

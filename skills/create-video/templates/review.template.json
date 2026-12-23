@@ -25,7 +25,7 @@
   "notApplicableReasons": {},
   "measurements": {
     "layoutMetrics": "storyboardジョブのlayoutMetricsのうち、判断に使った値",
-    "lint": "project_lintの指摘コードと、制作者の対応（request.jsonのlintDecisions）"
+    "lint": "lintの指摘コードと、制作者の対応（request.jsonのlintDecisions）"
   },
   "issues": [
     {

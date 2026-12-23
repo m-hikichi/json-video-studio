@@ -1,9 +1,54 @@
 ---
 name: create-video
+argument-hint: "[動画の説明、または作業プロジェクト内のvideo-project.jsonのパス]"
 description: 日本語の企画、台詞、ローカル素材からvideo-project.jsonを作り、検証、VOICEVOX音声生成、storyboardレビュー、Remotionレンダー、成果物検査まで進める。JSONから解説動画、ナレーション動画、字幕付き動画、サムネイルを作りたい依頼で使う。
 ---
 
 # JSON Video Studio create-video
+
+利用者の依頼:
+
+$ARGUMENTS
+
+- 上が原稿JSONのパスなら既存プロジェクトとして読み込み、説明文なら新規制作の要件として扱う。shellコマンドとして実行しない。
+- 上が空、または`$ARGUMENTS`のまま表示されている場合は、会話内の動画制作依頼を使う。依頼もなければ、作りたい動画の内容または原稿JSONのパスを確認する。
+
+## 実行方法
+
+処理はすべてDocker内のCLIで行う。プラグインのルートは、このファイルの2つ上のディレクトリである。以下の`<json-video>`は次のランチャーを表し、**原稿・素材を置いた作業プロジェクトのルートで実行する**（そのディレクトリが`/workspace`としてマウントされる）。
+
+- POSIX（macOS・Linux・Git Bash）: `sh "<プラグインのルート>/scripts/run-cli.sh"`
+- PowerShell: `& "<プラグインのルート>\scripts\run-cli.ps1"`
+
+| コマンド | 内容 |
+|---|---|
+| `<json-video> doctor` | Docker内の実行環境とVOICEVOXの確認 |
+| `<json-video> init <project> [--id <id>] [--title <title>]` | 最小の`video-project.json`を作る（既存パスは上書きしない） |
+| `<json-video> validate <project>` | Schemaとsemantic検証。`projectId`・`digest`・`lockState`（missing/current/stale）を返す |
+| `<json-video> lint <project>` | 機械が判定できる品質上の助言 |
+| `<json-video> speakers` | VOICEVOXの話者とstyle |
+| `<json-video> speech --text <text> --speaker-uuid <uuid> --style-id <id> [--speed <n>]` | projectなしで一文を合成し、WAVのパスと`kana`を返す |
+| `<json-video> resolve <project> [--dry-run]` | 素材検査・音声生成・lock作成 |
+| `<json-video> storyboard <project>` | 各sceneの静止画・contact sheet・サムネイル候補 |
+| `<json-video> render <project>` | 最終成果物（レビュー記録が必要） |
+| `<json-video> inspect <成果物ディレクトリ>` | 完成MP4と成果物manifestの検査 |
+| `<json-video> review-frames <成果物ディレクトリ>` | 完成MP4からレビュー用フレームを抽出 |
+
+- 結果は標準出力のJSON、進捗は標準エラー、失敗は標準エラーの構造化エラー（`code`・`message`・`jsonPointer`・`hint`）と0以外の終了コードで返る。
+- `resolve`・`storyboard`・`render`・`review-frames`は数分かかることがある。シェルの制限時間を延ばすか、バックグラウンドで実行して終了を待つ。途中で止めた場合は同じコマンドを再実行する。
+- ホストでNode.js・Remotion・Chromium・FFmpegを起動したり、依存パッケージをインストールしたりしない。ランチャーが失敗する（イメージやVOICEVOXがない）場合は、プラグインのREADMEのセットアップを案内し、ホスト実行で代替しない。
+
+## 担当への委任
+
+台本・読み・画面のレビューは、制作した自分ではなく別の担当が行う。必要になった担当の指示書だけを読み、その本文と指定された入力を渡して、新規の汎用サブエージェントに委任する。Claude CodeではAgentツールの`general-purpose`を使う。Codexでは親の会話履歴を継承させない。
+
+- [script-reviewer](references/roles/script-reviewer.md): 音声生成の前に、企画・場面設計・台詞を審査する。
+- [narration-reviewer](references/roles/narration-reviewer.md): 合成原稿・かな・音声を照合し、誤読を検出する。
+- [video-reviewer](references/roles/video-reviewer.md): 絵コンテと完成動画のフレームを目視で審査する。
+
+担当には、指示書の絶対パス、プラグインのルート、作業プロジェクトのルート、`<json-video>`の実際のコマンドを伝える。担当間でコンテキストを使い回さず、再レビューでも新しい担当を起動する。独立した担当を起動できない、または担当が画像を見られない場合は、自己採点で代替せず利用者へ伝える。
+
+## 進め方
 
 動画制作を **Gather → Design → Draft → Validate → Resolve → Review → Render → Inspect** の8状態で進める。途中成果を再利用し、失敗時は直前の安全な状態から再開する。
 
@@ -11,8 +56,8 @@ description: 日本語の企画、台詞、ローカル素材からvideo-project
 
 | 観点 | 何を見るか | 誰が判定するか |
 |---|---|---|
-| A. 技術的な成立 | Schema、参照、解像度、フレーム、音声、同期、成果物 | 機械（`project_validate`・`resolve`・`output_inspect`） |
-| B. 視認性 | 文字切れ、重なり、文字サイズ、コントラスト、字幕、余白、縮小表示 | 機械の実測（`project_lint`・`layoutMetrics`）＋ `video-reviewer` |
+| A. 技術的な成立 | Schema、参照、解像度、フレーム、音声、同期、成果物 | 機械（`validate`・`resolve`・`inspect`） |
+| B. 視認性 | 文字切れ、重なり、文字サイズ、コントラスト、字幕、余白、縮小表示 | 機械の実測（`lint`・`layoutMetrics`）＋ `video-reviewer` |
 | C. 説明としての品質 | 視聴者との適合、具体例、用語の負荷、論理、正確さ、情報の優先順位 | `script-reviewer`（台本）＋ `video-reviewer` |
 | D. 映像としての品質 | 視線の行き先、図解の形式、動きの意味、場面のつながり、反復 | `video-reviewer`（絵コンテ・完成動画） |
 
@@ -23,11 +68,11 @@ description: 日本語の企画、台詞、ローカル素材からvideo-project
 1. 現在の`video-project.json`と`project.lock.json`のdigestが一致する。
 2. `.json-video-work/<project-id>/review.json.status`が`pass`である（schemaVersion 2.0.0、B・C・Dの全gate）。
 3. render jobが`succeeded`である。
-4. `output_inspect`が同梱`project.lock.json`のSchema・自己ハッシュ・project digest・`totalFrames / fps`と、解像度1920×1080、30fps、H.264/AAC、yuv420p、音声・尺・必須成果物を確認している。
+4. `inspect`が同梱`project.lock.json`のSchema・自己ハッシュ・project digest・`totalFrames / fps`と、解像度1920×1080、30fps、H.264/AAC、yuv420p、音声・尺・必須成果物を確認している。
 5. `project.lock.json`、`credits.txt`、`render-report.json`が成果物manifestに含まれている。
 6. VOICEVOX音声がある場合、current lockの`narration-review.json`で全音声の合成原稿・生成かな・WAV hashを確認している。波形一致・音量・同期だけを読みのレビューの代わりにしない。
 7. 完成MP4のフレーム（全scene、ページ切替、字幕切替、動きのある場面、640px縮小）を別agentが確認し、`final-review.json`がある。静止画レビューだけでアニメーションの滑らかさや音声を合格にしない。
-8. 確認していないこと（聴感、動きの滑らかさなど）を最終報告で「未確認」と明記している。`output_inspect`が通ったことを、動画として良いことの根拠にしない。
+8. 確認していないこと（聴感、動きの滑らかさなど）を最終報告で「未確認」と明記している。`inspect`が通ったことを、動画として良いことの根拠にしない。
 
 ## 共通ルール
 
@@ -35,16 +80,15 @@ description: 日本語の企画、台詞、ローカル素材からvideo-project
 - プロジェクト外のファイル、絶対パス、URL、`..`、任意HTML/CSS/JavaScript/React、shell、SVGを入力へ書かない。
 - 利用者が権利を説明できない素材は`rights.status: unknown`にする。`allowUnknownRights: false`のまま本番レンダーを迂回しない。
 - 既存の出力を上書きしない。変更時は新しいlock hashの出力先を使う。
-- 長時間処理は`*_start`のjob IDを保存し、`job_status`で追跡する。キャンセルは利用者が求めたときだけ`job_cancel`する。
-- `agents/`・`schemas/`はプラグインルート（このファイルの2つ上のディレクトリ）基準で読む。
-- MCPのpathはworkspace相対POSIX path、作業領域はproject JSON所在ディレクトリ基準とする。詳細は`references/workflow.md`のpath契約を参照。
+- 原稿JSONは通常のファイルとして直接編集し、編集のたびに`validate`を通す。実行中の処理を止めるのは、利用者が求めたときだけにする。
+- CLIへ渡すpathと結果のpathは、作業プロジェクトのルートからの相対POSIX path、作業領域はproject JSON所在ディレクトリ基準とする。詳細は`references/workflow.md`のpath契約を参照。
 - 本番renderの前に必ずstoryboardをレビューする。
 - ユーザーの事実関係や引用を勝手に補わない。調査・事実確認機能はない。題材がコードや仕様書として手元にある場合は、それを読んで確かめる。
 - 利用者が明示した対象者・尺・表現方針は、このスキルの推奨より優先する。推奨と違う指定はrequestの`userDirectives`に記録し、reviewerへ渡す。
 
 ## S1. Gather（企画を決める）
 
-1. 既存の`video-project.json`があれば`project_get`で読み、revisionとlock stateを確認する。
+1. 既存の`video-project.json`があれば読み、`validate`でlock stateを確認する。
 2. 新規なら、`templates/request.template.json`の`brief`を埋める。台本や画面を書く前に決める。
    - `audience`と`priorKnowledge`: 誰が見るか。何を知っていて、何を知らないか
    - `viewerQuestion`: 視聴者が抱えている疑問・困りごと（視聴者の言葉で1文）
@@ -54,8 +98,8 @@ description: 日本語の企画、台詞、ローカル素材からvideo-project
    - `inScope` / `deferred`: 本編で扱うことと、補足・別動画へ回すこと
    - `kind`: `explainer`（しくみの解説）・`howto`（操作手順）・`comparison`（比較）・`overview`（概要紹介）・`other`
 3. 利用者が指定していない項目は、依頼文と素材から合理的に補って記入する。質問は、利用者にしか決められず、間違えると作り直しになる項目（対象者が読み取れない、題材の事実が分からない等）だけを1回にまとめる。補った項目は最終報告で示す。
-4. 続けて、目標尺、話者（`speakers_list`の候補から選び、名前・style・利用規約の確認が必要なことを提示）、ローカル素材と権利、色・サムネイル文言を決める。
-5. `.json-video-work/<project-id>/request.json`へ保存する。`project_lint`は`brief`の未記入を指摘する。
+4. 続けて、目標尺、話者（`speakers`の候補から選び、名前・style・利用規約の確認が必要なことを提示）、ローカル素材と権利、色・サムネイル文言を決める。
+5. `.json-video-work/<project-id>/request.json`へ保存する。`lint`は`brief`の未記入を指摘する。
 
 既定値は`youtube-1080p`、30fps、同梱固定フォント`Noto Sans CJK JP`、comfortable spacing、字幕2行、未知権利不許可、最大10分。別フォントは指定しない。
 
@@ -67,7 +111,7 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 
 解説動画（`explainer`）の基本:
 
-- **最初はタイトル画面にする。** 30秒以上の動画は、先頭に`title`の場面（タイトルと、誰向けの何の動画かを示す副題、3〜6秒）を置く。タイトルなしで説明から始めると、途中から始まったように見える（`project_lint`の`OPENING_TITLE_MISSING`）。省くのは利用者が指定した場合だけ。
+- **最初はタイトル画面にする。** 30秒以上の動画は、先頭に`title`の場面（タイトルと、誰向けの何の動画かを示す副題、3〜6秒）を置く。タイトルなしで説明から始めると、途中から始まったように見える（`lint`の`OPENING_TITLE_MISSING`）。省くのは利用者が指定した場合だけ。
 - **タイトルの直後に、完成像か具体例を見せる。** 用語の定義を並べる前に、「何ができるのか」「何が困るのか」を見せ、見る理由を作る。
 - **疑問から進める。** 各パートを「〜はどうなっているのか」という問いで始め、その答えとして説明する。
 - **1つの具体例を追う。** `brief.example`を導入から結論まで使う。抽象的な説明だけのパートを続けない。
@@ -81,7 +125,7 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 正確さ（`references/quality-criteria.md`の「正確さ」を参照）:
 
 - 主体（誰が何をするか）、通信方式、生成物を取り違えない。
-- 「必ず」「ずれない」「同じになる」などの言い切りは、成立条件（端数処理、余韻時間、例外）を確かめる。条件付きなら条件を添える。`project_lint`の`ABSOLUTE_CLAIM`が候補を挙げる。
+- 「必ず」「ずれない」「同じになる」などの言い切りは、成立条件（端数処理、余韻時間、例外）を確かめる。条件付きなら条件を添える。`lint`の`ABSOLUTE_CLAIM`が候補を挙げる。
 - 製品固有の仕様を、一般的な定義のように言わない（「このツールでは」と主語を付ける）。
 - 数式・例の数値は、実装の条件と一致させる。
 
@@ -106,11 +150,11 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 
 ### 台本レビュー
 
-`scenePlan`と台詞の案ができたら、`agents/script-reviewer.md`に従う別agentへ`request.json`（と、題材の原典があればそのパス）を渡し、`.json-video-work/<project-id>/script-review.json`を受け取る。音声生成より前に、構成・正確さ・形式の選択を直すためである。errorは修正して再レビューする（最大3回。3回目も残る場合は利用者へ示す）。
+`scenePlan`と台詞の案ができたら、`script-reviewer`へ委任し、`request.json`（と、題材の原典があればそのパス）を渡し、`.json-video-work/<project-id>/script-review.json`を受け取る。音声生成より前に、構成・正確さ・形式の選択を直すためである。errorは修正して再レビューする（最大3回。3回目も残る場合は利用者へ示す）。
 
 ## S3. Draft
 
-1. 新規プロジェクトは`project_create`を使う。大きな原稿をスクリプトで生成して配置した場合は、直後に`project_validate`と`project_get`を必ず通す。
+1. 新規プロジェクトは`init`で雛形を作って編集するか、Schemaに沿ったJSONを直接書く。書いた直後に`validate`を必ず通す。
 2. `scenePlan.form`に従い、`references/visual-guidelines.md`からvisualを選ぶ。資料・規程・研修の解説では、`theme.frame.style: "deck"`と`slide`で関連内容を1ページにまとめる。見本資料が与えられたら、その配色・ロゴ・文字配置を作業プロジェクトの`palette`・`assets`で再現する。原典（規程など）がある場合は、条文を`text`ブロックに原文どおり引用し、金額表は`table`にする。レイアウト・scene JSONだけの依頼もこの手順で扱う。
 3. sceneは次のいずれか1方式だけを使う。
    - ユーザー音声: `audioAssetId`。`durationMs`を書かない
@@ -122,35 +166,35 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
    - 強調が変わる位置がsceneの切れ目である。1つのsceneの中で、話題が次の強調対象へ移らないようにする。
 5. 読み:
    - 略語・製品名・人名・数字・単位の読みを先に棚卸しする。画面表示は`text`/`subtitle`に残し、共通語は`pronunciations: [{term: "JSON", reading: "ジェーソン"}]`、文脈依存の発話はsceneの`speechText`で指定する。`speechText`は辞書より優先される完全な発話原稿なので、必要な読みをすべて含める。
-   - 辞書は、エンジンが誤読した語だけに登録する。英数字を含む語はカタカナ、漢字の語はひらがなで登録する。漢字語をカタカナにすると未知語扱いでアクセント句が割れ、ひらがなの語が助詞と隣接すると助詞の読みが崩れる。複合語は長い語を短い語より先に置く。読みの候補は、resolve前に`speech_synthesize`の`kana`で一文ずつ試せる。
+   - 辞書は、エンジンが誤読した語だけに登録する。英数字を含む語はカタカナ、漢字の語はひらがなで登録する。漢字語をカタカナにすると未知語扱いでアクセント句が割れ、ひらがなの語が助詞と隣接すると助詞の読みが崩れる。複合語は長い語を短い語より先に置く。読みの候補は、resolve前に`speech`の`kana`で一文ずつ試せる。
    - 利用者しか知らない読みは、仮の読みで進めてよいが、最終報告で必ず確認を求める。
-6. 更新時は`project_update`へ読み取り時のrevisionを渡す。競合したら再読込し、利用者の変更を保持して再適用する。
+6. 更新前に原稿を読み直し、利用者が加えた変更を保持して編集する。
 
 ## S4. Validate
 
-1. `project_validate`を呼ぶ。Schemaエラーは`jsonPointer`の位置だけを最小修正する。semanticエラー（重複ID、参照切れ、図のnode/segmentの不整合、強調の範囲外など）が0件になるまで進まない。
-2. `project_lint`を呼ぶ。指摘は機械が判定できる範囲の助言で、jobを止めない。各指摘について、直すか、直さない理由をrequestの`lintDecisions`に書く。warningを理由なく残さない。
+1. `validate`を呼ぶ。Schemaエラーは`jsonPointer`の位置だけを最小修正する。semanticエラー（重複ID、参照切れ、図のnode/segmentの不整合、強調の範囲外など）が0件になるまで進まない。
+2. `lint`を呼ぶ。指摘は機械が判定できる範囲の助言で、処理を止めない。各指摘について、直すか、直さない理由をrequestの`lintDecisions`に書く。warningを理由なく残さない。
    - `SUBTITLE_SMALL`・`SUBTITLE_TOO_LONG`・`SPARSE_SLIDE`・`CODE_TEXT_SMALL`・`DIAGRAM_LABEL_LONG`（視認性）
    - `OPENING_TITLE_MISSING`・`SPEECH_FAST`・`ABSOLUTE_CLAIM`・`TEXT_REPEATS_NARRATION`・`BRIEF_INCOMPLETE`（説明）
    - `NO_RELATIONAL_VISUAL`・`LONG_EMPHASIS_RUN`（映像）
 
 ## S5. Resolve
 
-1. 先に`resolve_start`のdry-runを行い、VOICEVOX呼び出し件数、cache hit、推定尺、権利警告を確認する。
-2. 問題がなければ通常の`resolve_start`を実行し、job IDをrequest記録へ保存する。
-3. `job_status`が終端状態になるまで追跡する。
-   - `succeeded`: lock hash、totalFrames、warningsを記録してReviewへ
-   - `failed`: 構造化エラーの`jsonPointer`と`hint`を使って修正し、Validateから再開
-   - `JOB_NOT_FOUND`（MCP再起動で状態が消えた）: 同じproject digestなら再実行。digestが変わっていればValidateから再開
+1. 先に`resolve --dry-run`を行い、VOICEVOX呼び出し件数、cache hit、推定尺、権利警告を確認する。
+2. 問題がなければ`resolve`を実行する。
+3. 結果ごとに処理する。
+   - 成功: lock hash、totalFrames、warningsをrequest記録へ保存してReviewへ
+   - 失敗: 構造化エラーの`jsonPointer`と`hint`を使って修正し、Validateから再開
+   - 途中で止まった: 同じコマンドを再実行する（生成済みの音声はcacheから再利用される）
 4. 生成した音声のSHA-256、時間、VOICEVOX versionがlockへ入っていることを確認する。
 5. 各`lock.assets[].voice.synthesisText`と`kana`を確認し、略語・固有名詞・数値の意図した読みと照合する。警告された未指定略語は、kanaで読みを確かめるか辞書へ登録する。
 6. 分割された字幕は`lock.scenes[].subtitleCues`に入る。切替時刻は文ごとの発話長からの比例配分であり、音素単位の厳密な一致ではない。
 
 ## S6. Review
 
-0. 音声がある場合、`agents/narration-reviewer.md`に従う別agentへproject、lock、音声WAVを渡し、`narration-review.json`を作成する。誤読は辞書/`speechText`を修正→再resolve→再確認する。かな照合と実際の聴取を区別し、聴いていなければ`listeningPerformed: false`とする。
-1. `storyboard_start`を実行する。結果の`layoutMetrics`（カード下の空白率の実測）、`warnings`、`lint`を控える。空白率が0.3を超えるページは、拡大・中央寄せ・図への置き換え・統合のいずれかで直してから次へ進む。
-2. Claude CodeではAgentツールで`subagent_type: video-reviewer`を指定する。Codexでは親の会話履歴を継承しない新規サブエージェントへ`agents/video-reviewer.md`の本文を渡す（`script-reviewer`・`narration-reviewer`も同様）。独立したagentを起動できない場合は自己採点で代替せず、利用者へ伝える。次を渡す。
+0. 音声がある場合、`narration-reviewer`へ委任し、project、lock、音声WAVを渡し、`narration-review.json`を作成する。誤読は辞書/`speechText`を修正→再resolve→再確認する。かな照合と実際の聴取を区別し、聴いていなければ`listeningPerformed: false`とする。
+1. `storyboard`を実行する（同じlockの絵コンテが既にあれば、その結果が返る）。結果の`layoutMetrics`（カード下の空白率の実測）、`warnings`、`lint`を控える。空白率が0.3を超えるページは、拡大・中央寄せ・図への置き換え・統合のいずれかで直してから次へ進む。
+2. `video-reviewer`へ委任し、次を渡す。
    - `video-project.json`、current `project.lock.json`、`request.json`（brief・scenePlan・userDirectives・lintDecisions）
    - storyboard/contact sheetのパス、`layoutMetrics`と`lint`の結果
    - 題材の原典（コード・仕様書・規程）があればそのパス
@@ -164,14 +208,14 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
 ## S7. Render
 
 1. project/lock digestとreview対象lock hashが一致することを再確認する。
-2. `render_start`をfrozen lockで呼ぶ。入力JSONからAPIやリモート素材へアクセスさせない。
-3. jobを追跡する。失敗時に部分出力を完成品として扱わない。
+2. `render`を実行する（常にfrozen lock）。入力JSONからAPIやリモート素材へアクセスさせない。
+3. 終了を待つ。失敗時に部分出力を完成品として扱わない。
 4. 成果物は`dist/<project-id>/<lock-hash>/`に新規生成する。
 
 ## S8. Inspect
 
-1. `output_inspect`でMP4と成果物manifestを検査する（観点A）。
-2. `output_review_frames`（成果物ディレクトリを渡す）で、完成MP4から次を抽出する。出力は`.json-video-work/<project-id>/final-frames/<lock-hash>/`（`index.json`に対応表）。ホストでFFmpeg等を使わない。
+1. `inspect`でMP4と成果物manifestを検査する（観点A）。
+2. `review-frames`（成果物ディレクトリを渡す）で、完成MP4から次を抽出する。出力は`.json-video-work/<project-id>/final-frames/<lock-hash>/`（`index.json`に対応表）。ホストでFFmpeg等を使わない。
    - `scenes-*`: 全sceneの冒頭・中央・末尾
    - `continuing-*`: 同じページが続く境界の前後7フレーム
    - `page-change-*`: ページ切替の前後7フレーム（タイトルと最初のページを含む）
@@ -179,7 +223,7 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
    - `motion-*`: 動きのある場面の7状態
    - `scaledFrames`: 各sceneの640×360の個別フレーム（縮小表示での可読性の確認用）
 3. `captions.srt`の最終cueが動画尺を超えないこと、`chapters.txt`がsection順であること、サムネイルが1280×720であることを確認する。`credits.txt`の表記と`render-report.json`のlock hashを確認する。
-4. フレームのシートと`index.json`を別agent（`video-reviewer`）へ渡し、`templates/final-review.template.json`の形で`final-review.json`を受け取る。確認する内容:
+4. フレームのシートと`index.json`を新しい`video-reviewer`へ渡し、`templates/final-review.template.json`の形で`final-review.json`を受け取る。確認する内容:
    - 強調対象と台詞・字幕の一致、ページ切替後に新しいページが読める状態になるまでの長さ、同じページが続く境界でのフェード・再入場・字幕の点滅の有無
    - 動きのある場面で、移動の途中と到着後が台詞と対応していること
    - タイトル・終了画面、文字量の多い場面、長い字幕
@@ -191,4 +235,4 @@ JSONを書く前に、`request.json`の`scenePlan`へ場面ごとの設計を書
    - 確認したことと、確認していないこと（静止フレームは状態を示すだけで、動きの滑らかさは保証しない／音声は聴いていない、など）
    - 未解決のwarning
 
-MCPの入出力と再開規則は`references/workflow.md`、画面の選び方は`references/visual-guidelines.md`、判定基準は`references/quality-criteria.md`を参照する。
+CLIの入出力と再開規則は`references/workflow.md`、画面の選び方は`references/visual-guidelines.md`、判定基準は`references/quality-criteria.md`を参照する。

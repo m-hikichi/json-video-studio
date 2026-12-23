@@ -6,9 +6,9 @@
 
 | 項目 | 判定する処理 |
 |---|---|
-| Schema・参照・図の整合（node/segmentのid、強調の範囲） | `project_validate` |
+| Schema・参照・図の整合（node/segmentのid、強調の範囲） | `validate` |
 | 音声のhash・尺・VOICEVOX version、scene尺の合計 | `resolve`（lock） |
-| 1920×1080・30fps・H.264/AAC・yuv420p、尺とlockの一致、manifest、字幕が尺内、章の順序 | `output_inspect` |
+| 1920×1080・30fps・H.264/AAC・yuv420p、尺とlockの一致、manifest、字幕が尺内、章の順序 | `inspect` |
 
 Aは「ファイルが正しく作られた」ことだけを示す。
 
@@ -18,7 +18,7 @@ Aは「ファイルが正しく作られた」ことだけを示す。
 
 | 測定 | 基準 | 根拠 |
 |---|---|---|
-| 字幕の文字サイズ（`project_lint` `SUBTITLE_SMALL`） | 40px以上 | 1920pxを640pxへ縮小すると1/3になる。40pxで約13px |
+| 字幕の文字サイズ（`lint` `SUBTITLE_SMALL`） | 40px以上 | 1920pxを640pxへ縮小すると1/3になる。40pxで約13px |
 | 字幕が枠に収まるか（`SUBTITLE_TOO_LONG`） | 文ごとに分けても行数の上限以内 | 1行の文字数は字幕幅÷文字サイズで算出 |
 | カード下の空白率（storyboardの`layoutMetrics`） | 0.3以下 | 描画した絵コンテの画素から実測。改修前のサンプルで「半分空いている」と指摘されたページは0.33〜0.45だった |
 | コードの文字サイズ（`CODE_TEXT_SMALL`） | 32px以上 | 全画面のcodeは行の長さと行数から自動で決まる。32pxは640px表示で約11px |
@@ -80,7 +80,7 @@ reviewerが見て判断するgate:
 
 ## 完成動画で確認できること・できないこと
 
-`output_review_frames`が出すのは静止フレームである。
+`review-frames`が出すのは静止フレームである。
 
 | 確認できる | 確認できない |
 |---|---|
