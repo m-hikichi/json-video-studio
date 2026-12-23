@@ -1,7 +1,7 @@
 import {readFile, rm} from 'node:fs/promises';
 import {runProcess} from '../core/process.js';
 import type {ResolvedScene, VideoProject} from '../shared/video-types.js';
-import {BOARD_FRAME, CHARACTER_FRAME, deckGeometry, isBoardFrame, isCoverVisual, isDeckFrame, showsCharacters} from './layout.js';
+import {BOARD_FRAME, deckGeometry, isBoardFrame, isCoverVisual, isDeckFrame} from './layout.js';
 
 /**
  * Measured use of the deck card (or the board) in a rendered storyboard still.
@@ -42,22 +42,17 @@ export const lastInkRow = (gray: Uint8Array, width: number, height: number, pape
 /** The cream board is about 247 in grey; anything darker than this is a drawn part. */
 const BOARD_PAPER = 235;
 
-const boardMargins = (project: VideoProject) => {
-  const {left, top, scale} = showsCharacters(project) ? CHARACTER_FRAME : {...BOARD_FRAME.board, scale: 1};
-  const width = Math.round(BOARD_FRAME.board.width * scale);
-  const height = Math.round(BOARD_FRAME.board.height * scale);
-  return {left, top, right: 1920 - left - width, bottom: 1080 - top - height};
-};
+const {left, top, width: boardWidth, height: boardHeight} = BOARD_FRAME.board;
+const BOARD_MARGINS = {left, top, right: 1920 - left - boardWidth, bottom: 1080 - top - boardHeight};
 
 export const measureLayout = async (
   project: VideoProject,
   scenes: ReadonlyArray<Pick<ResolvedScene, 'id' | 'visual'>>,
   stills: readonly string[],
-  signal?: AbortSignal,
 ): Promise<LayoutMetric[]> => {
   const board = isBoardFrame(project);
   if (!board && !isDeckFrame(project)) return [];
-  const card = board ? boardMargins(project) : deckGeometry(project).card;
+  const card = board ? BOARD_MARGINS : deckGeometry(project).card;
   // Stay inside the rounded corners and the drop shadow of the card.
   const inset = 16;
   const region = {x: card.left + inset, y: card.top + inset, width: 1920 - card.left - card.right - inset * 2, height: 1080 - card.top - card.bottom - inset * 2};
@@ -70,7 +65,7 @@ export const measureLayout = async (
     const raw = `${still}.gray`;
     try {
       await runProcess(ffmpeg(), ['-hide_banner', '-loglevel', 'error', '-y', '-i', still, '-vf', `crop=${region.width}:${region.height}:${region.x}:${region.y},scale=${width}:${height}:flags=area,format=gray`, '-frames:v', '1', '-f', 'rawvideo', raw], {
-        timeoutMs: 60_000, category: 'render', ...(signal === undefined ? {} : {signal}),
+        timeoutMs: 60_000, category: 'render',
       });
       const gray = await readFile(raw);
       if (gray.length < width * height) continue;

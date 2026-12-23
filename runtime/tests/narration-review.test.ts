@@ -8,12 +8,12 @@ import type {ProjectLock} from '../src/shared/video-types.js';
 
 const lock = {
   lockHash: 'a'.repeat(64),
-  assets: [{id: 'voice:intro', sha256: 'b'.repeat(64), voice: {synthesisText: 'ジェーソンから動画へ。', kana: "ジェーソンカラド'ーガエ。"}}],
+  assets: [{id: 'voice:intro', sha256: 'b'.repeat(64), voice: {synthesisText: 'ジェーソンから動画へ。', heard: 'j e: s o N k a r a d o: g a e'}}],
 } as ProjectLock;
 const review = () => ({
-  projectId: 'demo', lockHash: lock.lockHash, status: 'pass', method: 'engine-kana', listeningPerformed: false,
+  projectId: 'demo', lockHash: lock.lockHash, status: 'pass', method: 'recognized-phonemes', listeningPerformed: false,
   unresolvedReadings: [] as string[],
-  evidence: [{assetId: 'voice:intro', sha256: lock.assets[0]!.sha256, synthesisText: lock.assets[0]!.voice!.synthesisText, kana: lock.assets[0]!.voice!.kana, readingsConfirmed: true, coverage: 'full-utterance'}],
+  evidence: [{assetId: 'voice:intro', sha256: lock.assets[0]!.sha256, synthesisText: lock.assets[0]!.voice!.synthesisText, heard: lock.assets[0]!.voice!.heard, readingsConfirmed: true, coverage: 'full-utterance'}],
 });
 
 describe('pronunciation review evidence', () => {
@@ -32,27 +32,27 @@ describe('pronunciation review evidence', () => {
       await rm(root, {recursive: true, force: true});
     }
   });
-  it('accepts a kana review without claiming a listening test', () => {
+  it('accepts a phoneme review without claiming a listening test', () => {
     expect(hasPassingNarrationReview(review(), 'demo', lock)).toBe(true);
     expect(hasPassingNarrationReview({...review(), listeningPerformed: true}, 'demo', lock)).toBe(false);
   });
   it('rejects stale locks, omitted voices, and changed synthesis evidence', () => {
     expect(hasPassingNarrationReview({...review(), lockHash: 'c'.repeat(64)}, 'demo', lock)).toBe(false);
     expect(hasPassingNarrationReview({...review(), evidence: []}, 'demo', lock)).toBe(false);
-    for (const field of ['sha256', 'synthesisText', 'kana'] as const) {
+    for (const field of ['sha256', 'synthesisText', 'heard'] as const) {
       const changed = review();
       changed.evidence[0]![field] = 'different';
       expect(hasPassingNarrationReview(changed, 'demo', lock)).toBe(false);
     }
     expect(hasPassingNarrationReview({...review(), evidence: [...review().evidence, ...review().evidence]}, 'demo', lock)).toBe(false);
   });
-  it('rejects old audio metadata without kana and rejects unconfirmed readings', () => {
+  it('rejects audio without recognized phonemes and rejects unconfirmed readings', () => {
     expect(hasPassingNarrationReview({...review(), unresolvedReadings: ['地名の読みが不明']}, 'demo', lock)).toBe(false);
     const partial = review();
     partial.evidence[0]!.coverage = 'dictionary-terms-only';
     expect(hasPassingNarrationReview(partial, 'demo', lock)).toBe(false);
     const old = structuredClone(lock);
-    delete old.assets[0]!.voice!.kana;
+    old.assets[0]!.voice!.heard = '';
     expect(hasPassingNarrationReview(review(), 'demo', old)).toBe(false);
     const unconfirmed = review();
     unconfirmed.evidence[0]!.readingsConfirmed = false;

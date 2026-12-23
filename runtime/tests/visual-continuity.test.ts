@@ -3,9 +3,8 @@ import {resolve} from 'node:path';
 import {afterEach, describe, expect, it} from 'vitest';
 import type {SceneVisual, VideoProject} from '../src/shared/video-types.js';
 import {clearSchemaCacheForTests, validateProject} from '../src/core/schema.js';
-import {navigationState, sceneContinuity, sceneOpacity, scenePageNumbers, shortPageWarnings, visualLayoutKey} from '../src/render/layout.js';
+import {navigationState, sceneContinuity, pageOpacity, scenePageNumbers, shortPageWarnings, visualLayoutKey} from '../src/render/layout.js';
 import {markRuns} from '../src/render/deck.js';
-import {emphasisRuns} from '../src/render/templates.js';
 
 const schemaPath = resolve(import.meta.dirname, '../../schemas/video-project.schema.json');
 const examplePath = resolve(import.meta.dirname, '../../examples/minimal.video-project.json');
@@ -55,10 +54,8 @@ describe('scene continuity', () => {
       {fromPrevious: true, toNext: false},
       {fromPrevious: false, toNext: false},
     ]);
-    expect(sceneOpacity(0, 60, continuity[1])).toBe(1);
-    expect(sceneOpacity(59, 60, continuity[0])).toBe(1);
-    expect(sceneOpacity(59, 60, continuity[1])).toBeLessThan(1);
-    expect(sceneOpacity(0, 60, continuity[2])).toBe(0);
+    expect(pageOpacity(0, 60, continuity[1])).toBe(1);
+    expect(pageOpacity(0, 60, continuity[2])).toBeLessThan(1);
   });
 });
 
@@ -97,14 +94,6 @@ describe('table, statement and highlight contracts', () => {
     await expect(validateProject(await withVisual(table({highlightColumns: [2]})), {schemaPath})).rejects.toMatchObject({code: 'HIGHLIGHT_OUT_OF_RANGE'});
     await expect(validateProject(await withVisual({type: 'bullets', items: ['a'], highlight: [1]}), {schemaPath})).rejects.toMatchObject({code: 'HIGHLIGHT_OUT_OF_RANGE'});
     await expect(validateProject(await withVisual({type: 'statement', text: '本文', emphasis: ['別の語']}), {schemaPath})).rejects.toMatchObject({code: 'EMPHASIS_NOT_FOUND'});
-  });
-
-  it('splits statement text into emphasized runs without losing characters', () => {
-    const text = '片道50km以遠なら新幹線を利用できる';
-    const runs = emphasisRuns(text, ['50km以遠', '新幹線']);
-    expect(runs.map((run) => run.text).join('')).toBe(text);
-    expect(runs.filter((run) => run.emphasized).map((run) => run.text)).toEqual(['50km以遠', '新幹線']);
-    expect(emphasisRuns(text)).toEqual([{text, emphasized: false}]);
   });
 });
 

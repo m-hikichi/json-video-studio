@@ -260,6 +260,3 @@ export const emptyRenderInput = (): RemotionRenderInput => ({
   },
   assetUrls: {},
 });
-
-export const renderDuration = (project: VideoProject, lock: ProjectLock): number =>
-  effectiveDurationInFrames(project, lock);

@@ -4,7 +4,7 @@ import {createElement} from 'react';
 import {describe, expect, it, vi} from 'vitest';
 import {validateProject} from '../src/core/schema.js';
 import {boardPaceWarnings, sceneContinuity} from '../src/render/layout.js';
-import {BoardBody} from '../src/render/board.js';
+import {BoardBody, thumbnailFontSize} from '../src/render/board.js';
 import type {ResolvedScene, VideoProject} from '../src/shared/video-types.js';
 
 const clock = vi.hoisted(() => ({frame: 0}));
@@ -82,6 +82,11 @@ describe('board frame', () => {
     expect(paced([5], [early])).toEqual(['s0 矢印の先']);
   });
 
+  it('shrinks a long thumbnail line instead of cutting it off', () => {
+    expect(thumbnailFontSize('短い題名', 150)).toBe(150);
+    expect(thumbnailFontSize('あ'.repeat(40), 150)).toBe(29);
+  });
+
   it('shows, swaps and hides the speakers\' characters', async () => {
     const value = await project(board(1));
     const asset = (id: string) => ({id, type: 'image', path: `assets/${id}.png`, rights: {status: 'owned', author: 'a', source: 's'}});
@@ -94,7 +99,11 @@ describe('board frame', () => {
     const at = (frame: number) => renderToStaticMarkup(createElement(BoardBody, {scene: scene(value, 0), project: value as unknown as VideoProject, assetUrls: {left: '/L.png', 'left-open': '/O.png', right: '/R.png'}, staticPreview: false, continuing: false, fade: 1, showSubtitle: true, speaking: true, frame}));
     expect(at(0)).toContain('/O.png');
     expect(at(6)).toContain('/L.png');
-    expect(at(6)).toMatch(/src="\/R\.png"[^>]*brightness/u);
+    expect(at(6)).not.toContain('/R.png');
+    const drawn = value.sections[0].scenes[0].visual;
+    value.sections[0].scenes[0].visual = {type: 'title', title: '題名'};
+    expect(at(0)).toMatch(/\/O\.png[\s\S]*\/R\.png/u);
+    value.sections[0].scenes[0].visual = drawn;
     value.theme.frame.characters = 'none';
     expect(at(0)).not.toMatch(/\/[LOR]\.png/u);
     value.theme.frame = {style: 'deck', characters: 'sides'};

@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, OffthreadVideo, interpolate, useCurrentFrame} from 'remotion';
 import type {ResolvedScene, SceneVisual, VideoProject} from '../shared/video-types.js';
-import {BOARD_FRAME, CHARACTER_FRAME, isCoverVisual, sameHeading, showsCharacters, subtitleAtFrame} from './layout.js';
+import {BOARD_FRAME, CHARACTER_FRAME, isCoverVisual, sameHeading, showsCharacters, subtitleAtFrame, textUnits} from './layout.js';
 
 /**
  * board frame: a cream board that carries one heading and a few drawn parts,
@@ -242,60 +242,90 @@ const outline = (color: string, width: number): string => Array.from({length: 16
 /** Two narrators are told apart by the outline of their subtitles. */
 const SUBTITLE_OUTLINES = ['#1B5270', '#B63A08'] as const;
 
-/** First speaker on the left, second on the right; the one talking is bright and moves a little. */
-const Characters = ({project, assetUrls, speakerId, speaking, frame}: {project: VideoProject; assetUrls: Record<string, string>; speakerId: string | undefined; speaking: boolean; frame: number}) => (
+type CharacterProps = {project: VideoProject; assetUrls: Record<string, string>; speakerIndex: number; speaking: boolean; frame: number};
+const characterUrl = ({project, assetUrls, speakerIndex, speaking, frame}: CharacterProps) => {
+  const character = project.speakers[speakerIndex]?.character;
+  return assetUrls[(speaking && frame % 10 < 5 ? character?.speakingAssetId : undefined) ?? character?.assetId ?? ''];
+};
+
+/** Covers have no board to compete with, so everyone stands there, the waist hidden by the subtitle band. */
+const StandingCharacters = (props: CharacterProps) => (
   <>
-    {project.speakers.slice(0, 2).map((speaker, index) => {
-      const talks = speaker.id === speakerId;
-      const open = talks && speaking && frame % 10 < 5;
-      const url = assetUrls[(open ? speaker.character?.speakingAssetId : undefined) ?? speaker.character?.assetId ?? ''];
-      return url ? <Img key={speaker.id} src={url} style={{position: 'absolute', bottom: 14, ...(index ? {right: 14} : {left: 14}), width: CHARACTER_FRAME.characterWidth, height: CHARACTER_FRAME.characterHeight, objectFit: 'contain', objectPosition: 'bottom', filter: talks || !speakerId ? 'none' : 'brightness(.66)', transform: `translateY(${talks && speaking ? -Math.abs(Math.sin(frame / 6)) * 9 : 0}px)`}} /> : null;
+    {props.project.speakers.slice(0, 2).map((speaker, index) => {
+      const speaking = props.speaking && index === props.speakerIndex;
+      const url = characterUrl({...props, speakerIndex: index, speaking});
+      return url ? <Img key={speaker.id} src={url} style={{position: 'absolute', top: 350, ...(index ? {right: 70} : {left: 70}), width: 464, height: 580, objectFit: 'contain', objectPosition: 'bottom', transform: `translateY(${speaking ? Math.abs(Math.sin(props.frame / 6)) * 9 : 0}px)`}} /> : null;
     })}
+    <div style={{position: 'absolute', left: 0, right: 0, top: BOARD_FRAME.board.top + BOARD_FRAME.board.height, bottom: 0, background: '#0E131C'}} />
   </>
 );
+
+/** Face of the one talking, beside the subtitle: first speaker on the left, second on the right. */
+const TalkingFace = (props: CharacterProps) => {
+  const {speakerIndex} = props;
+  const url = characterUrl(props);
+  const {side, size} = CHARACTER_FRAME;
+  return url ? (
+    <div style={{position: 'absolute', top: BOARD_FRAME.subtitleTop, ...(speakerIndex % 2 ? {right: side} : {left: side}), width: size, height: size, borderRadius: '50%', overflow: 'hidden', background: PAPER, border: `5px solid ${SUBTITLE_OUTLINES[speakerIndex % 2]!}`, boxSizing: 'border-box'}}>
+      <Img src={url} style={{position: 'absolute', top: '3%', left: '-20%', width: '140%'}} />
+    </div>
+  ) : null;
+};
 
 export const BoardBody = ({scene, project, assetUrls, staticPreview, continuing, previousVisual, fade, showSubtitle, speaking = false, frame}: {scene: ResolvedScene; project: VideoProject; assetUrls: Record<string, string>; staticPreview: boolean; continuing: boolean; previousVisual?: SceneVisual | undefined; fade: number; showSubtitle: boolean; speaking?: boolean; frame: number}) => {
   const section = project.sections.find((candidate) => candidate.id === scene.sectionId);
   const speakerIndex = Math.max(0, project.speakers.findIndex((speaker) => speaker.id === scene.speakerId));
   const characters = showsCharacters(project);
-  const {subtitleTop, subtitleWidth} = characters ? CHARACTER_FRAME : BOARD_FRAME;
+  const {subtitleWidth} = characters ? CHARACTER_FRAME : BOARD_FRAME;
   const visual = scene.visual;
   const cover = isCoverVisual(visual);
-  const enter = staticPreview ? 1 : interpolate(frame, [2, 18], [0, 1], {...clamp, easing: Easing.out(Easing.back(1.4))});
+  const enter = staticPreview || continuing ? 1 : interpolate(frame, [2, 18], [0, 1], {...clamp, easing: Easing.out(Easing.back(1.4))});
   const fontSize = project.theme.subtitleStyle?.fontSize ?? 54;
   return (
     <AbsoluteFill>
       <BoardBackdrop project={project} frame={scene.startFrame + (staticPreview ? 0 : frame)} />
       {cover ? (
-        <AbsoluteFill style={{opacity: fade, justifyContent: 'center', alignItems: 'center', gap: 34, paddingBottom: 40}}>
-          {visual.type === 'title' && visual.number ? <div style={{fontSize: 46, fontWeight: 900, letterSpacing: '.12em', color: INK, background: '#FFC9AE', padding: '8px 34px', borderRadius: 40, transform: `scale(${enter})`}}>{`第${visual.number}章`}</div> : null}
-          <div lang="ja" style={{fontSize: 104, fontWeight: 900, lineHeight: 1.25, color: '#fff', textAlign: 'center', maxWidth: 1600, textShadow: '0 6px 24px rgba(0,0,0,.5)', transform: `translateY(${(1 - enter) * 44}px)`, ...phraseWrap}}>{'title' in visual ? visual.title : ''}</div>
-          {'subtitle' in visual && visual.subtitle ? <div lang="ja" style={{fontSize: 50, fontWeight: 700, color: '#FFE3D3', textAlign: 'center', ...phraseWrap}}>{visual.subtitle}</div> : null}
+        <AbsoluteFill style={{opacity: fade, justifyContent: characters ? 'flex-start' : 'center', paddingTop: characters ? 96 : 0, paddingBottom: 40}}>
+          <div style={{display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 52, minHeight: 250, padding: '30px 90px', boxSizing: 'border-box', background: 'rgba(12,16,24,.78)', borderTop: '6px solid #FFC9AE', borderBottom: '6px solid #FFC9AE'}}>
+            {visual.type === 'title' && visual.number ? <div style={{flex: '0 0 auto', fontSize: 54, fontWeight: 900, letterSpacing: '.08em', color: INK, background: '#FFC9AE', padding: '20px 36px', borderRadius: 10, transform: `scale(${enter})`}}>{`第${visual.number}章`}</div> : null}
+            <div style={{transform: `translateY(${(1 - enter) * 16}px)`}}>
+              <div lang="ja" style={{fontSize: 100, fontWeight: 900, lineHeight: 1.25, color: '#fff', textAlign: 'center', ...phraseWrap}}>{'title' in visual ? visual.title : ''}</div>
+              {'subtitle' in visual && visual.subtitle ? <div lang="ja" style={{fontSize: 50, fontWeight: 700, color: '#FFE3D3', textAlign: 'center', ...phraseWrap}}>{visual.subtitle}</div> : null}
+            </div>
+          </div>
         </AbsoluteFill>
       ) : (
-        <div style={{position: 'absolute', ...BOARD_FRAME.board, ...(characters ? {left: CHARACTER_FRAME.left, top: CHARACTER_FRAME.top, transform: `scale(${CHARACTER_FRAME.scale})`, transformOrigin: 'top left'} : {}), background: PAPER, borderRadius: 26, boxShadow: '0 16px 40px rgba(0,0,0,.34)', overflow: 'hidden'}}>
+        <div style={{position: 'absolute', ...BOARD_FRAME.board, background: PAPER, borderRadius: 26, boxShadow: '0 16px 40px rgba(0,0,0,.34)', overflow: 'hidden'}}>
           <div style={{position: 'absolute', inset: 0, opacity: fade}}>
             {visual.type === 'board' ? <Board visual={visual} previousVisual={previousVisual} continuing={continuing} staticPreview={staticPreview} assetUrls={assetUrls} /> : null}
           </div>
         </div>
       )}
-      {section && !cover ? <div lang="ja" style={{position: 'absolute', left: characters ? CHARACTER_FRAME.left : 62, top: characters ? 5 : 8, fontSize: 28, fontWeight: 700, color: 'rgba(255,255,255,.82)'}}>{section.title}</div> : null}
-      {characters ? <Characters project={project} assetUrls={assetUrls} speakerId={scene.speakerId} speaking={speaking} frame={frame} /> : null}
+      {section && !cover ? <div lang="ja" style={{position: 'absolute', left: 62, top: 3, fontSize: 28, fontWeight: 700, color: 'rgba(255,255,255,.82)'}}>{section.title}</div> : null}
+      {characters && cover ? <StandingCharacters project={project} assetUrls={assetUrls} speakerIndex={speakerIndex} speaking={speaking} frame={frame} /> : null}
+      {characters && !cover && scene.speakerId ? <TalkingFace project={project} assetUrls={assetUrls} speakerIndex={speakerIndex} speaking={speaking} frame={frame} /> : null}
       {showSubtitle ? (
-        <div style={{position: 'absolute', left: (1920 - subtitleWidth) / 2, width: subtitleWidth, top: subtitleTop, height: 180, display: 'grid', placeItems: 'center'}}>
-          <div lang="ja" style={{fontSize, fontWeight: 900, lineHeight: 1.34, textAlign: 'center', color: project.theme.subtitleStyle?.color ?? '#fff', textShadow: outline(SUBTITLE_OUTLINES[speakerIndex % 2]!, 5), ...phraseWrap}}>{subtitleAtFrame(scene, frame, staticPreview)}</div>
+        <div style={{position: 'absolute', left: (1920 - subtitleWidth) / 2, width: subtitleWidth, top: BOARD_FRAME.subtitleTop, height: BOARD_FRAME.subtitleHeight, display: 'grid', placeItems: 'center'}}>
+          <div lang="ja" style={{fontSize, fontWeight: 900, lineHeight: 1.25, textAlign: 'center', color: project.theme.subtitleStyle?.color ?? '#fff', textShadow: outline(SUBTITLE_OUTLINES[speakerIndex % 2]!, 5), ...phraseWrap}}>{subtitleAtFrame(scene, frame, staticPreview)}</div>
         </div>
       ) : null}
     </AbsoluteFill>
   );
 };
 
+/** Largest size up to `size` at which the line fits the 1280px thumbnail; bold Latin letters are about 0.7em wide. */
+export const thumbnailFontSize = (line: string, size: number): number =>
+  Math.min(size, Math.floor(1180 / Array.from(line).reduce((width, character) => width + (textUnits(character) === 1 ? 1 : 0.7), 0)));
+
 export const BoardThumbnail = ({project, assetUrls}: {project: VideoProject; assetUrls: Record<string, string>}) => (
   <AbsoluteFill>
     <BoardBackdrop project={project} frame={0} />
-    <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', gap: 26}}>
-      {project.thumbnail.textLines.map((line, index) => <div key={index} lang="ja" style={{fontSize: index ? 150 : 118, fontWeight: 900, lineHeight: 1.15, whiteSpace: 'nowrap', color: index ? '#FFD166' : '#fff', textShadow: outline(INK, 8)}}>{line}</div>)}
+    <AbsoluteFill style={{alignItems: 'center', gap: 26, ...(showsCharacters(project) ? {paddingTop: 44} : {justifyContent: 'center'})}}>
+      {project.thumbnail.textLines.map((line, index) => <div key={index} lang="ja" style={{fontSize: thumbnailFontSize(line, index ? 150 : 118), fontWeight: 900, lineHeight: 1.15, whiteSpace: 'nowrap', color: index ? '#FFD166' : '#fff', textShadow: outline(INK, 8)}}>{line}</div>)}
     </AbsoluteFill>
-    {showsCharacters(project) ? <Characters project={project} assetUrls={assetUrls} speakerId={undefined} speaking={false} frame={0} /> : null}
+    {showsCharacters(project) ? project.speakers.slice(0, 2).map(({id, character}, index) => {
+      const url = assetUrls[character?.assetId ?? ''];
+      return url ? <Img key={id} src={url} style={{position: 'absolute', bottom: 0, ...(index ? {right: 14} : {left: 14}), width: 256, height: 320, objectFit: 'contain', objectPosition: 'bottom'}} /> : null;
+    }) : null}
   </AbsoluteFill>
 );

@@ -7,9 +7,9 @@
 - `init`: Schema準拠の最小JSONをworkspace内へ作る。既存パスは上書きしない。
 - `validate`: Schemaとsemantic検証を行い、`projectId`・`digest`・`missing/current/stale`のlock stateを返す。エラーはJSON Pointer付き。
 - `lint`: 機械が判定できる品質上の助言を返す。`findings[]`は`code`・`severity`（warning/info）・`category`（legibility/explanation/visual）・`sceneIds`・`message`・`hint`・`evidence`を持つ。project所在ディレクトリの`.json-video-work/<project-id>/request.json`があれば、`brief`の未記入も指摘する。処理は止めない。
-- `speakers`: VOICEVOX Engineの話者とstyle（`speakerUuid`、`styleId`）を返す。
-- `speech`: projectなしで一文を合成し、WAV（`.json-video-work/speech/<cacheKey>.wav`）、Engineの`kana`、長さを返す。`--text`は合成原稿そのもので、辞書は適用しない。`--speed`（0.5〜2）・`--volume`（0〜2）・`--pitch`（-0.15〜0.15）・`--intonation`（0〜2）を指定できる。cacheは`resolve`と共有する。
-- `resolve`: local assetとVOICEVOXを解決し、content-addressed cacheとlockを作る。`--dry-run`ではファイルや音声を生成しない。
+- `speakers`: 既定の声の`voice`と名前を返す。
+- `speech`: projectなしで一文を合成し、WAV（`.json-video-work/speech/<cacheKey>.wav`）、`heard`（音声から聞き取った音素）、長さを返す。`--text`は合成原稿そのもので、辞書は適用しない。`--voice`（既定は`zundamon`）・`--style`（話し方を言葉で）・`--seed`・`--speed`（0.5〜1.4）・`--volume`（0〜2）を指定できる。cacheは`resolve`と共有する。
+- `resolve`: local assetと音声を解決し、content-addressed cacheとlockを作る。`--dry-run`ではファイルや音声を生成しない。
 - `storyboard`: current lockから各scene静止画、contact sheet、サムネイル候補を作る。結果には`warnings`（字幕・表示時間・空白）、`layoutMetrics`（deckとboardの各ページについて、描画結果から測った下の空白率`blankBottomRatio`と`blankBottomPx`。boardでは部品が板に収まらないと`warnings`に出る）、`lint`（`lint`と同じ指摘）が入る。字幕が分割される場面の静止画は、最も長いcueを表示する。同じlockの絵コンテが既にあれば、描き直さずにその結果を返す。lockがない場合の`preview`は毎回作り直す。
 - `render`: current/frozen lockから最終成果物を作る。`review.json`と（音声がある場合）`narration-review.json`が必要。
 - `inspect`: 成果物ディレクトリ（またはメディアファイル）を渡す。ffprobeと成果物manifestの検査結果を返す。
@@ -44,14 +44,14 @@
 }
 ```
 
-終了コードは`0`成功、`2`Schema/設定、`3`依存/VOICEVOX、`4`render、`5`policy/security、`130`cancelである。
+終了コードは`0`成功、`2`Schema/設定、`3`依存/Irodori-TTS、`4`render、`5`policy/securityである。
 
 ## 字幕と音声の同期
 
 - sceneの長さは`ceil((音声の長さ + holdAfterMs) / 1000 × 30)`フレームで、sceneは前のsceneの終わりから始まる。画面・字幕・音声は同じ開始フレームに置かれる。フレーム単位への切り上げがあるため、音声の終わりとsceneの終わりは最大1フレーム未満ずれる。
 - 1行に収まらない字幕は、resolve時に文の切れ目（。！？）で分割される（`theme.subtitleStyle.split: "none"`で無効）。行数の上限を超える1文は、中央に最も近い読点で分ける。隣り合う短い文は、1行に収まる限りまとめる。
-- 分割した字幕（cue）の切替時刻は、発話している時間を各cueの重みで比例配分して決める。字幕が台詞そのもの（`subtitle`・`speechText`の指定なし、VOICEVOX音声）のときは、VOICEVOXの`audio_query`が返す各文の発話長（モーラ長とポーズ長の合計）を重みにする。それ以外（別の字幕文、`speechText`、利用者提供の音声）は文字数を重みにする。
-- これは文単位の近似で、音素単位の強制アライメントではない。切替が発話より早い・遅いことがあり得るので、聴いて確認していない場合は「一致」と報告しない。
+- 字幕が台詞そのもの（`subtitle`・`speechText`の指定なし、合成音声）のとき、分割した字幕（cue）は、できた音声の文の切れ目に合わせて切り替わる。1文を読点で分けた所は、その文の長さを文字数で分けた推定になる。
+- それ以外（別の字幕文、`speechText`、利用者提供の音声）は、発話している時間全体を文字数で比例配分する。切替が発話より早い・遅いことがあり得るので、聴いて確認していない場合は「一致」と報告しない。
 - cueは`lock.scenes[].subtitleCues`（scene開始からの相対フレーム）に入り、`captions.srt`はcueごとに1件になる。cueのない古いlockは、従来どおり字幕全体を表示する。
 - 強調の切替はscene単位である。1つのsceneの中で強調対象を変えることはできないので、強調が変わる位置でsceneを分ける。
 
@@ -75,8 +75,8 @@
 
 ## 再現性
 
-- VOICEVOXへ接続できるのは`resolve`（音声合成と、字幕cueの重みを得る`audio_query`）、`speakers`、`speech`、`doctor`だけである。Remotion componentとmetadata計算からネットワークへアクセスしない。
-- 同じテキスト、speaker UUID、style ID、速度、音量、pitch、intonation、VOICEVOX Engine versionならDockerのボリューム`json-video-studio-data`の`cache/voicevox/`のcontent-addressed cacheをproject間で再利用する。
+- Irodori-TTSへ接続できるのは`resolve`、`speakers`、`speech`、`doctor`だけである。Remotion componentとmetadata計算からネットワークへアクセスしない。
+- 同じテキスト、声、話し方、seed、速度、音量、Irodori-TTSの版ならDockerのボリューム`json-video-studio-data`の`cache/irodori/`のcontent-addressed cacheをproject間で再利用する。
 - current reviewは`.json-video-work/<project-id>/review.json`、各判定の不変な履歴は`reviews/<lock-hash>-<iteration>.json`へ保存する。
 - renderは常にfrozen lockで行い、hash不一致や欠落素材を検出したら失敗する。
 - render後は固定済み`project.lock.json`も成果物へ原子的に同梱する。`artifact-manifest.json`はlockを含む成果物の相対path、size、SHA-256を固定し、`inspect`は同梱lockのSchema・自己ハッシュ・project digest・`totalFrames / fps`、manifestの欠落・余分・改変を検出する。

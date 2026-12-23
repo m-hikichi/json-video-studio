@@ -6,7 +6,7 @@ import type {
   SceneVisual as GeneratedSceneVisual,
   Section as GeneratedSection,
   Speaker as GeneratedSpeaker,
-  VoicevoxVoice as GeneratedVoicevoxVoice,
+  IrodoriVoice as GeneratedIrodoriVoice,
 } from '../generated/video-project.js';
 
 export const BUNDLED_FONT_FAMILY = 'Noto Sans CJK JP' as const;
@@ -18,31 +18,27 @@ export type VideoAsset = GeneratedAsset;
 export type AssetRights = GeneratedRights;
 export type AssetType = GeneratedAsset['type'];
 export type RightsStatus = GeneratedRights['status'];
-export type VoicevoxVoice = GeneratedVoicevoxVoice;
+export type IrodoriVoice = GeneratedIrodoriVoice;
 export type Speaker = GeneratedSpeaker;
 export type SceneVisual = GeneratedSceneVisual;
 export type Scene = GeneratedScene;
 export type Section = GeneratedSection;
 
-/** Identity returned by VOICEVOX Engine after resolving speaker UUID + style ID. */
-export interface ResolvedVoicevoxIdentity {
-  speakerName: string;
-  styleName: string;
-}
-
-export interface LockedVoicevoxVoice extends ResolvedVoicevoxIdentity {
-  provider: 'voicevox';
+export interface LockedVoice {
+  provider: 'irodori';
   engineVersion: string;
-  speakerUuid: string;
-  styleId: number;
+  /** Bundled voice id, or the SHA-256 of the reference audio. */
+  voice: string;
+  speakerName: string;
+  style: string;
+  seed: number;
   speedScale: number;
   volumeScale: number;
-  pitchScale: number;
-  intonationScale: number;
   cacheKey: string;
   textSha256: string;
-  synthesisText?: string;
-  kana?: string;
+  synthesisText: string;
+  /** Phonemes recognized in the generated audio, one part per sentence. */
+  heard: string;
 }
 
 export interface LockedAsset {
@@ -57,7 +53,7 @@ export interface LockedAsset {
   width?: number;
   height?: number;
   rights?: AssetRights;
-  voice?: LockedVoicevoxVoice;
+  voice?: LockedVoice;
 }
 
 export type ResolvedScene = Scene & {
@@ -84,7 +80,7 @@ export interface ProjectLock {
     ffmpeg: string;
     chrome: string;
     font: string;
-    voicevox?: string;
+    irodori?: string;
   };
   assets: LockedAsset[];
   scenes: ResolvedScene[];

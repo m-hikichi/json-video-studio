@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {afterEach, describe, expect, it} from 'vitest';
+import {silentWav} from './support/wav.js';
 
 const run = promisify(execFile);
 const runtimeRoot = resolve(import.meta.dirname, '..');
@@ -16,25 +17,6 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, {recursive: true, force: true})));
 });
 
-function silentWav(): Buffer {
-  const sampleRate = 8_000;
-  const dataSize = 800 * 2;
-  const wav = Buffer.alloc(44 + dataSize);
-  wav.write('RIFF', 0, 'ascii');
-  wav.writeUInt32LE(36 + dataSize, 4);
-  wav.write('WAVEfmt ', 8, 'ascii');
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36, 'ascii');
-  wav.writeUInt32LE(dataSize, 40);
-  return wav;
-}
-
 describe('json-video CLI', () => {
   it('creates a project, validates a direct edit, lists speakers and synthesizes one utterance through the shared cache', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'json-video-cli-'));
@@ -43,9 +25,8 @@ describe('json-video CLI', () => {
     const dataRoot = resolve(root, 'data');
     await Promise.all([mkdir(workspaceRoot, {recursive: true}), mkdir(dataRoot, {recursive: true})]);
 
-    const speakerUuid = '11111111-2222-4333-8444-555555555555';
     const requests: string[] = [];
-    const voicevox: Server = createServer((request, response) => {
+    const irodori: Server = createServer((request, response) => {
       request.resume();
       const {pathname} = new URL(request.url ?? '/', 'http://127.0.0.1');
       requests.push(pathname);
@@ -53,23 +34,19 @@ describe('json-video CLI', () => {
         response.writeHead(200, {'content-type': 'application/json'});
         response.end(JSON.stringify(value));
       };
-      if (pathname === '/version') json('test-engine');
-      else if (pathname === '/speakers') json([{speaker_uuid: speakerUuid, name: '話者', styles: [{id: 3, name: 'ノーマル'}]}]);
-      else if (pathname === '/audio_query') json({kana: "/コンニチワ'"});
-      else if (pathname === '/synthesis') {
-        response.writeHead(200, {'content-type': 'audio/wav'});
-        setTimeout(() => response.end(silentWav()), 300);
-      } else {
+      if (pathname === '/voices') json({version: 'test-engine', voices: ['a'.repeat(64), 'zundamon']});
+      else if (pathname === '/synthesis') json({audio: silentWav().toString('base64'), sentences: [{startMs: 0, endMs: 100, heard: '/k o N n i ch i w a'}]});
+      else {
         response.writeHead(404);
         response.end();
       }
     });
-    await new Promise<void>((done) => voicevox.listen(0, '127.0.0.1', done));
-    const {port} = voicevox.address() as AddressInfo;
+    await new Promise<void>((done) => irodori.listen(0, '127.0.0.1', done));
+    const {port} = irodori.address() as AddressInfo;
     const cli = async <T>(...args: string[]): Promise<T> => {
       const {stdout} = await run(process.execPath, ['--import', 'tsx', 'src/cli/index.ts', ...args], {
         cwd: runtimeRoot,
-        env: {...process.env, JSON_VIDEO_WORKSPACE_ROOT: workspaceRoot, JSON_VIDEO_DATA_ROOT: dataRoot, JSON_VIDEO_SCHEMA_PATH: schemaPath, VOICEVOX_URL: `http://127.0.0.1:${port}`},
+        env: {...process.env, JSON_VIDEO_WORKSPACE_ROOT: workspaceRoot, JSON_VIDEO_DATA_ROOT: dataRoot, JSON_VIDEO_SCHEMA_PATH: schemaPath, JSON_VIDEO_IRODORI_URL: `http://127.0.0.1:${port}`},
       });
       return JSON.parse(stdout) as T;
     };
@@ -89,27 +66,29 @@ describe('json-video CLI', () => {
 
       await expect(cli('speakers')).resolves.toEqual({
         engineVersion: 'test-engine',
-        speakers: [{speakerUuid, name: '話者', styles: [{id: 3, name: 'ノーマル'}]}],
+        speakers: [{voice: 'zundamon', name: 'ずんだもん'}],
       });
 
       // A leading slash must stay text, never be treated as a path.
-      const speech = ['speech', '--text', '/こんにちは', '--speaker-uuid', speakerUuid, '--style-id', '3', '--speed', '1.2'];
-      const results = await Promise.all([0, 1].map(() => cli<{audioPath: string; cacheKey: string; cacheHit: boolean}>(...speech)));
-      expect(results.map((r) => r.cacheHit).sort()).toEqual([false, true]);
-      const spoken = results.find((r) => !r.cacheHit)!;
+      const speech = ['speech', '--text', '/こんにちは', '--speed', '1.2'];
+      const spoken = await cli<{audioPath: string; cacheKey: string}>(...speech);
       expect(spoken).toMatchObject({
-        synthesisText: '/こんにちは', kana: "/コンニチワ'", durationMs: 100, cacheHit: false,
-        engineVersion: 'test-engine', speakerName: '話者', styleName: 'ノーマル',
+        synthesisText: '/こんにちは', heard: '/k o N n i ch i w a', durationMs: 100, cacheHit: false,
+        engineVersion: 'test-engine', speakerName: 'ずんだもん',
       });
       expect(spoken.audioPath).toBe(`.json-video-work/speech/${spoken.cacheKey}.wav`);
       expect((await readFile(resolve(workspaceRoot, spoken.audioPath))).equals(silentWav())).toBe(true);
       await expect(cli(...speech)).resolves.toMatchObject({cacheHit: true, audioPath: spoken.audioPath});
       expect(requests.filter((path) => path === '/synthesis')).toHaveLength(1);
 
-      await expect(cli(...speech.slice(0, 4), '99999999-2222-4333-8444-555555555555', ...speech.slice(5))).rejects.toMatchObject({code: 3});
-      await expect(cli(...speech, '--pitch', '9')).rejects.toMatchObject({code: 2});
+      await expect(cli('inspect', spoken.audioPath)).resolves.toMatchObject({mediaPath: spoken.audioPath, audio: {channels: 1}});
+      await expect(cli('inspect', 'demo')).rejects.toMatchObject({code: 2});
+      await expect(cli('inspect', '../data')).rejects.toMatchObject({code: 5});
+
+      await expect(cli(...speech, '--voice', 'metan')).rejects.toMatchObject({code: 3});
+      await expect(cli(...speech, '--volume', '9')).rejects.toMatchObject({code: 2});
     } finally {
-      await new Promise((done) => voicevox.close(done));
+      await new Promise((done) => irodori.close(done));
     }
   }, 60_000);
 });

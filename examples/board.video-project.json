@@ -35,6 +35,7 @@
       "scenes": [
         {
           "id": "card",
+          "subtitle": "台本を書くだけで、動画ができます。",
           "durationMs": 2000,
           "visual": {
             "type": "title",
@@ -44,6 +45,7 @@
         },
         {
           "id": "step-0",
+          "subtitle": "はじめに、台本を用意します。",
           "durationMs": 2000,
           "visual": {
             "type": "board",
@@ -84,6 +86,7 @@
         },
         {
           "id": "step-1",
+          "subtitle": "台本の文から、声を作ります。",
           "durationMs": 2000,
           "visual": {
             "type": "board",
@@ -124,6 +127,7 @@
         },
         {
           "id": "step-2",
+          "subtitle": "声の長さに画面を合わせて、動画になります。",
           "durationMs": 2000,
           "visual": {
             "type": "board",

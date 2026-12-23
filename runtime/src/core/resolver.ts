@@ -7,22 +7,19 @@ import type {
   Speaker,
   VideoProject,
 } from '../shared/video-types.js';
-import {AppError, throwIfAborted} from './errors.js';
+import {AppError} from './errors.js';
 import {atomicWriteJson, atomicWrite, digestFile, digestJson, ensureSafeDirectory, relativePortable, resolveInside} from './fs-safe.js';
 import {inspectAsset} from './media.js';
 import {claimProjectDirectory, ProjectService} from './project.js';
-import {VoicevoxClient, type SynthesizedVoice, type VoiceSynthesisPlan} from './voicevox.js';
+import {IrodoriClient, VOICE_NAMES, voiceParameters, type SynthesizedVoice, type VoiceSynthesisPlan} from './irodori.js';
 import {validateProjectLock} from './schema.js';
 import {collectRuntimeVersions} from './runtime-info.js';
 import {pronunciationWarnings, resolveSpeechText} from './speech.js';
-import {splitSubtitle, subtitleLineUnits, timeSubtitleCues} from '../render/layout.js';
+import {spokenCueLengths, splitSubtitle, subtitleLineUnits, timeSubtitleCues} from '../render/layout.js';
 
 export interface VoiceProvider {
-  synthesize(text: string, speaker: Speaker, signal?: AbortSignal): Promise<SynthesizedVoice>;
-  version(signal?: AbortSignal): Promise<string>;
-  plan?(text: string, speaker: Speaker, signal?: AbortSignal): Promise<VoiceSynthesisPlan>;
-  /** Spoken length of a text in milliseconds without synthesizing it. */
-  measure?(text: string, speaker: Speaker, signal?: AbortSignal): Promise<number>;
+  synthesize(text: string, speaker: Speaker): Promise<SynthesizedVoice>;
+  plan?(text: string, speaker: Speaker): Promise<VoiceSynthesisPlan>;
 }
 
 export interface ResolveProgress {
@@ -37,7 +34,6 @@ export interface ResolveOptions {
   cacheRoot?: string;
   runtimeVersions?: ProjectLock['runtime'];
   dryRun?: boolean;
-  signal?: AbortSignal;
   voiceProvider?: VoiceProvider;
   onProgress?: (event: ResolveProgress) => void;
 }
@@ -47,7 +43,7 @@ export interface ResolvePlan {
   projectDigest: string;
   assetCount: number;
   sceneCount: number;
-  voicevoxCalls: Array<{
+  speechCalls: Array<{
     sectionId: string;
     sceneId: string;
     speakerId: string;
@@ -123,7 +119,10 @@ function makeCredits(project: VideoProject, lockedAssets: LockedAsset[]): string
     }
   }
   for (const asset of lockedAssets) {
-    if (asset.voice) credits.add(`VOICEVOX:${asset.voice.speakerName}`);
+    if (!asset.voice) continue;
+    // The bundled voices imitate VOICEVOX audio, whose terms ask for this credit.
+    const character = VOICE_NAMES[asset.voice.voice];
+    credits.add(character ? `Irodori-TTS（参照音声 VOICEVOX:${character}）` : 'Irodori-TTS');
   }
   return [...credits].sort();
 }
@@ -159,38 +158,30 @@ export async function stageResolveArtifacts(
 }
 
 function voiceLockedAsset(sceneId: string, text: string, speaker: Speaker, voice: SynthesizedVoice): LockedAsset {
-  const parameters = speaker.voice;
-  if (!parameters) throw new AppError('VOICE_NOT_CONFIGURED', `Speaker ${speaker.id} has no VOICEVOX voice.`, {category: 'schema'});
   return {
     id: `voice:${sceneId}`,
     type: 'voice',
-    sourcePath: `voicevox:${voice.cacheKey}`,
+    sourcePath: `irodori:${voice.cacheKey}`,
     resolvedPath: voice.relativePath,
     sha256: voice.sha256,
     mime: 'audio/wav',
     sizeBytes: voice.sizeBytes,
     durationMs: voice.durationMs,
     voice: {
-      provider: 'voicevox',
+      provider: 'irodori',
       engineVersion: voice.engineVersion,
-      speakerUuid: parameters.speakerUuid,
+      voice: voice.voice,
       speakerName: voice.speakerName,
-      styleId: parameters.styleId,
-      styleName: voice.styleName,
-      speedScale: parameters.speedScale ?? speaker.speed ?? 1,
-      volumeScale: parameters.volumeScale ?? speaker.volume ?? 1,
-      pitchScale: parameters.pitchScale ?? 0,
-      intonationScale: parameters.intonationScale ?? 1,
+      ...voiceParameters(speaker),
       cacheKey: voice.cacheKey,
       textSha256: digestJson(text),
       synthesisText: text,
-      ...(voice.kana === undefined ? {} : {kana: voice.kana}),
+      heard: voice.sentences.map((sentence) => sentence.heard).join(' / '),
     },
   };
 }
 
 export async function resolveProject(options: ResolveOptions): Promise<ResolvePlan | ResolveResult> {
-  throwIfAborted(options.signal);
   const service = new ProjectService({
     workspaceRoot: options.workspaceRoot,
     ...(options.schemaPath === undefined ? {} : {schemaPath: options.schemaPath}),
@@ -204,13 +195,17 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
   const speakers = new Map(project.speakers.map((speaker) => [speaker.id, speaker]));
   const cacheRoot = options.cacheRoot
     ? resolve(options.cacheRoot)
-    : resolve(projectRoot, `.json-video-work/${project.meta.id}/cache/voicevox`);
-  const voiceProvider = options.voiceProvider ?? new VoicevoxClient({cacheRoot, workspaceRoot: projectRoot});
-  const voicevoxCalls: ResolvePlan['voicevoxCalls'] = [];
+    : resolve(projectRoot, `.json-video-work/${project.meta.id}/cache/irodori`);
+  const voiceProvider = options.voiceProvider ?? new IrodoriClient({
+    cacheRoot,
+    workspaceRoot: projectRoot,
+    referencePath: (assetId) => resolveInside(projectRoot, project.assets.find((asset) => asset.id === assetId)!.path, {mustExist: true}),
+  });
+  const speechCalls: ResolvePlan['speechCalls'] = [];
   const dryAudioDurations = new Map<string, number>();
   if (options.dryRun) {
     for (const asset of project.assets.filter((item) => item.type === 'audio')) {
-      const inspected = await inspectAsset(asset, projectRoot, options.signal === undefined ? {} : {signal: options.signal});
+      const inspected = await inspectAsset(asset, projectRoot);
       if (inspected.durationMs !== undefined) dryAudioDurations.set(asset.id, inspected.durationMs);
     }
   }
@@ -224,17 +219,17 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
         const speaker = speakers.get(scene.speakerId);
         if (!speaker?.voice) {
           if (scene.durationMs === undefined) {
-            throw new AppError('VOICE_NOT_CONFIGURED', `Scene ${scene.id} requires a VOICEVOX voice or durationMs.`, {
+            throw new AppError('VOICE_NOT_CONFIGURED', `Scene ${scene.id} requires a voice or durationMs.`, {
               category: 'schema',
             });
           }
         } else {
           const planned = options.dryRun && voiceProvider.plan
-            ? await voiceProvider.plan(speechText, speaker, options.signal)
+            ? await voiceProvider.plan(speechText, speaker)
             : undefined;
           estimatedSceneMs = planned?.durationMs
             ?? Math.max(600, Math.ceil((speechText.length / (5 * (speaker.voice.speedScale ?? speaker.speed ?? 1))) * 1000));
-          voicevoxCalls.push({
+          speechCalls.push({
             sectionId: section.id,
             sceneId: scene.id,
             speakerId: speaker.id,
@@ -256,8 +251,8 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
       projectDigest: envelope.digest,
       assetCount: project.assets.length,
       sceneCount: project.sections.reduce((total, section) => total + section.scenes.length, 0),
-      voicevoxCalls,
-      cacheHits: voicevoxCalls.filter((call) => call.cacheHit).length,
+      speechCalls,
+      cacheHits: speechCalls.filter((call) => call.cacheHit).length,
       estimatedDurationMs,
       estimatedFrames,
       rightsWarnings: project.assets.filter((asset) => asset.rights.status === 'unknown').map((asset) => `権利情報が未確認です: ${asset.id}`),
@@ -272,8 +267,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
   notify(options, 0.02, '素材を検査しています');
   const lockedAssets: LockedAsset[] = [];
   for (const [index, asset] of project.assets.entries()) {
-    throwIfAborted(options.signal);
-    lockedAssets.push(await inspectAsset(asset, projectRoot, options.signal === undefined ? {} : {signal: options.signal}));
+    lockedAssets.push(await inspectAsset(asset, projectRoot));
     notify(options, 0.05 + ((index + 1) / Math.max(1, project.assets.length)) * 0.2, `素材 ${index + 1}/${project.assets.length}`);
   }
   const lockedById = new Map(lockedAssets.map((asset) => [asset.id, asset]));
@@ -281,16 +275,16 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
   const materializedVoiceRoot = await ensureSafeDirectory(projectRoot, `.json-video-work/${project.meta.id}/voice`);
   const resolvedScenes: ResolvedScene[] = [];
   let currentFrame = 0;
-  let voicevoxVersion: string | undefined;
+  let irodoriVersion: string | undefined;
   const allScenes = project.sections.flatMap((section) => section.scenes);
   let sceneNumber = 0;
 
   for (const section of project.sections) {
     for (const scene of section.scenes) {
-      throwIfAborted(options.signal);
       sceneNumber += 1;
       let audioDurationMs = 0;
       let resolvedAudioAssetId: string | undefined;
+      let sentences: SynthesizedVoice['sentences'] = [];
       const speechText = resolveSpeechText(scene, project.pronunciations);
       if (scene.audioAssetId) {
         const audio = lockedById.get(scene.audioAssetId);
@@ -304,8 +298,9 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
       } else if (speechText && scene.speakerId) {
         const speaker = speakers.get(scene.speakerId);
         if (speaker?.voice) {
-          const voice = await voiceProvider.synthesize(speechText, speaker, options.signal);
-          voicevoxVersion = voice.engineVersion;
+          const voice = await voiceProvider.synthesize(speechText, speaker);
+          irodoriVersion = voice.engineVersion;
+          sentences = voice.sentences;
           const materializedPath = resolve(materializedVoiceRoot, `${voice.cacheKey}.wav`);
           if (resolve(voice.path) !== materializedPath) {
             let intact = false;
@@ -344,23 +339,12 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
       if (subtitleText && (project.theme.subtitleStyle?.split ?? 'auto') === 'auto') {
         const cueTexts = splitSubtitle(subtitleText, subtitleLineUnits(project), project.theme.subtitleStyle?.maxLines ?? 2);
         if (cueTexts.length > 1) {
-          // When the subtitle is the narration itself, each cue is weighted by
-          // the Engine's spoken length of that sentence; otherwise (separate
-          // subtitle, explicit speechText, supplied audio) by its length in characters.
-          const speaker = scene.speakerId ? speakers.get(scene.speakerId) : undefined;
-          const measurable = !scene.audioAssetId && scene.subtitle === undefined && scene.speechText === undefined && speaker?.voice && voiceProvider.measure;
-          let weights: number[] = [];
-          if (measurable) {
-            try {
-              for (const cue of cueTexts) {
-                throwIfAborted(options.signal);
-                weights.push(await voiceProvider.measure!(resolveSpeechText({text: cue}, project.pronunciations), speaker, options.signal));
-              }
-            } catch (error) {
-              throwIfAborted(options.signal);
-              weights = [];
-            }
-          }
+          // When the subtitle is the narration itself, cues follow the sentences
+          // found in the audio; otherwise (separate subtitle, explicit
+          // speechText, supplied audio) they are weighted by length in characters.
+          const weights = scene.subtitle === undefined && scene.speechText === undefined
+            ? spokenCueLengths(cueTexts.map((cue) => resolveSpeechText({text: cue}, project.pronunciations)), sentences)
+            : [];
           subtitleCues = timeSubtitleCues(cueTexts, weights, Math.min(durationInFrames, millisecondsToFrames(baseDurationMs, project.canvas.fps)));
         }
       }
@@ -398,7 +382,7 @@ export async function resolveProject(options: ResolveOptions): Promise<ResolvePl
     projectDigest: envelope.digest,
     lockHash: '',
     generatedAt,
-    runtime: options.runtimeVersions ?? await collectRuntimeVersions(voicevoxVersion),
+    runtime: options.runtimeVersions ?? await collectRuntimeVersions(irodoriVersion),
     assets: lockedAssets,
     scenes: resolvedScenes,
     totalFrames: currentFrame,

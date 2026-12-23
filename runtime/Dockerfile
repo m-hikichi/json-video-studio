@@ -22,7 +22,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     JSON_VIDEO_SCHEMA_PATH=/app/schemas/video-project.schema.json \
     JSON_VIDEO_WORKSPACE_ROOT=/workspace \
     JSON_VIDEO_DATA_ROOT=/data \
-    JSON_VIDEO_VOICEVOX_URL=http://voicevox:50021 \
+    JSON_VIDEO_IRODORI_URL=http://irodori:8080 \
     CHROME_BIN=/usr/bin/chromium
 
 RUN apt-get update \
@@ -58,7 +58,9 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
 
-RUN mkdir -p /workspace /data && chown -R node:node /workspace /data
+# On Linux the container runs with the caller's own user id, which must be able to write the cache and a home.
+ENV HOME=/tmp
+RUN mkdir -p /workspace /data && chown node:node /workspace /data && chmod 1777 /data
 
 USER node
 ENTRYPOINT ["node", "/app/dist/cli/index.js"]

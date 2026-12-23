@@ -31,7 +31,7 @@ export const MIN_SUBTITLE_FONT_SIZE = 40;
 export const MIN_CODE_FONT_SIZE = 32;
 /** Videos at least this long open with a title page; a short clip or a single-message spot may start directly. */
 export const MIN_SECONDS_FOR_TITLE = 30;
-/** Above this VOICEVOX speedScale the narration is shortened by talking faster rather than by saying less. */
+/** Above this speedScale the narration is shortened by talking faster rather than by saying less. */
 export const MAX_SPEED_SCALE = 1.15;
 /** A page whose only change for this many scenes is the emphasis reads as one static picture. */
 export const MAX_EMPHASIS_ONLY_SCENES = 6;
@@ -110,7 +110,7 @@ export const lintProject = (project: VideoProject): LintFinding[] => {
   const overflowing = scenes.filter((scene) => {
     const text = scene.subtitle ?? scene.text ?? '';
     const cues = (project.theme.subtitleStyle?.split ?? 'auto') === 'auto' ? splitSubtitle(text, lineUnits, maxLines) : [text];
-    return cues.some((cue) => textUnits(cue) > lineUnits * maxLines);
+    return cues.some((cue) => cue.split(/\r?\n/u).reduce((lines, line) => lines + Math.max(1, Math.ceil(textUnits(line) / lineUnits)), 0) > maxLines);
   });
   if (overflowing.length) {
     findings.push({

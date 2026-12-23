@@ -9,7 +9,7 @@
 | 項目 | 判定する処理 |
 |---|---|
 | Schema・参照・図の整合（node/segmentのid、強調の範囲） | `validate` |
-| 音声のhash・尺・VOICEVOX version、scene尺の合計 | `resolve`（lock） |
+| 音声のhash・尺・Irodori-TTSの版、scene尺の合計 | `resolve`（lock） |
 | 1920×1080・30fps・H.264/AAC・yuv420p、尺とlockの一致、manifest、字幕が尺内、章の順序 | `inspect` |
 
 Aは「ファイルが正しく作られた」ことだけを示す。

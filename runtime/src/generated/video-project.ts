@@ -459,20 +459,20 @@ export interface Frame {
    */
   footer?: 'full' | 'progress' | 'none';
   /**
-   * board only. sides: the speakers' characters stand at the lower left (first speaker) and lower right (second speaker) and the board shrinks to make room. none (default): no characters.
+   * board only. sides: the talking speaker's face appears beside the subtitle (first speaker left, second right), and everyone stands on title and outro scenes and the thumbnail. none (default): no characters.
    */
   characters?: 'none' | 'sides';
 }
 export interface Asset {
   id: Identifier;
-  type: 'image' | 'video' | 'audio' | 'font';
+  type: 'image' | 'video' | 'audio';
   path: LocalPath;
   rights: Rights;
 }
 export interface Speaker {
   id: Identifier;
   displayName: string;
-  voice?: VoicevoxVoice;
+  voice?: IrodoriVoice;
   volume?: number;
   speed?: number;
   /**
@@ -486,14 +486,29 @@ export interface Speaker {
     speakingAssetId?: string;
   };
 }
-export interface VoicevoxVoice {
-  provider: 'voicevox';
-  speakerUuid: string;
-  styleId: number;
+export interface IrodoriVoice {
+  provider: 'irodori';
+  /**
+   * Bundled voice: zundamon (default), metan or tsumugi. Not combined with referenceAssetId.
+   */
+  voice?: string;
+  /**
+   * Audio asset whose voice is imitated instead of a bundled voice. Only with the consent of the person speaking.
+   */
+  referenceAssetId?: string;
+  /**
+   * Delivery in words, for example: 落ち着いた、はきはきした話し方。
+   */
+  style?: string;
+  /**
+   * Another seed gives another take of the same line. Default 0.
+   */
+  seed?: number;
+  /**
+   * Above 1.2 the model may drop the end of a sentence.
+   */
   speedScale?: number;
   volumeScale?: number;
-  pitchScale?: number;
-  intonationScale?: number;
 }
 export interface Section {
   id: Identifier;

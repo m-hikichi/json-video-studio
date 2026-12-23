@@ -3,7 +3,7 @@
   "meta": {
     "id": "minimal-demo",
     "title": "最小構成の動画",
-    "description": "VOICEVOXを使わずに描画経路を確認するサンプルです。",
+    "description": "音声合成を使わずに描画経路を確認するサンプルです。",
     "language": "ja-JP"
   },
   "canvas": {

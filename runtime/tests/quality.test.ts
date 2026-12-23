@@ -9,11 +9,10 @@ import {bigramContainment, lintBrief, lintProject, MIN_SUBTITLE_FONT_SIZE} from 
 import {resolveProject, type VoiceProvider} from '../src/core/resolver.js';
 import {CUE_OFFSETS, MOTION_OFFSETS, TRANSITION_OFFSETS, planReviewFrames} from '../src/core/review-frames.js';
 import {clearSchemaCacheForTests, validateProject} from '../src/core/schema.js';
-import {speechMilliseconds} from '../src/core/voicevox.js';
 import {DIMMED_OPACITY, stepColumns} from '../src/render/deck.js';
 import {diagramLayout, linkGeometry, linkLanes, packetPosition, STAGE, timelineTicks} from '../src/render/diagrams.js';
-import {sameHeading} from '../src/render/layout.js';
-import {CODE_PANEL, DECK_FRAME, PAGE_FADE_IN_FRAMES, codeFontSize, deckGeometry, pageOpacity, splitSubtitle, subtitleAtFrame, timeSubtitleCues, visualLayoutKey} from '../src/render/layout.js';
+import {BOARD_FRAME, sameHeading} from '../src/render/layout.js';
+import {CODE_PANEL, DECK_FRAME, PAGE_FADE_IN_FRAMES, codeFontSize, deckGeometry, pageOpacity, spokenCueLengths, splitSubtitle, subtitleAtFrame, timeSubtitleCues, visualLayoutKey} from '../src/render/layout.js';
 import {BLANK_BOTTOM_WARNING_RATIO, blankLayoutWarnings, boardOverflowWarnings, lastInkRow, measureLayout} from '../src/render/layout-metrics.js';
 import {hasCompletePassingReviewGatesV2, passingReviewGates, passingReviewGatesV2, reviewGatesPass, reviewIssuesPass} from '../src/shared/review.js';
 
@@ -60,14 +59,11 @@ describe('subtitle cues', () => {
     expect(subtitleAtFrame({subtitleText: '全文'}, 10)).toBe('全文');
   });
 
-  it('sums mora and pause lengths of an audio query at the given speed', () => {
-    const query = {accent_phrases: [
-      {moras: [{consonant_length: 0.05, vowel_length: 0.1}, {vowel_length: 0.1}], pause_mora: {vowel_length: 0.25}},
-      {moras: [{consonant_length: 0.1, vowel_length: 0.1}]},
-    ]};
-    expect(speechMilliseconds(query, 1)).toBeCloseTo(700);
-    expect(speechMilliseconds(query, 2)).toBeCloseTo(350);
-    expect(speechMilliseconds(null, 1)).toBe(0);
+  it('starts a cue with the voice of its sentence and cuts inside a sentence by length', () => {
+    const spoken = [{startMs: 0, endMs: 1000}, {startMs: 1300, endMs: 3300}];
+    expect(spokenCueLengths(['一つ目。', '二つ目。'], spoken)).toEqual([1300, 2000]);
+    expect(spokenCueLengths(['一つ目。', '前半の、', '後半だ。'], spoken)).toEqual([1300, 1000, 1000]);
+    expect(spokenCueLengths(['一つ目。二つ目。', '三つ目。'], spoken)).toEqual([]);
   });
 
   it('writes measured cues to the lock and one SRT entry per cue', async () => {
@@ -81,22 +77,10 @@ describe('subtitle cues', () => {
     const source = resolve(workspace, 'mock.wav');
     await writeFile(source, Buffer.from('RIFF-mocked-voice-data'));
     const sha256 = await digestFile(source);
-    const measured: string[] = [];
-    let active = 0;
-    let peak = 0;
     const provider: VoiceProvider = {
-      version: async () => 'test-engine',
-      plan: async () => ({engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true, durationMs: 6000, speakerName: '四国めたん', styleName: 'ノーマル'}),
-      measure: async (text: string) => {
-        measured.push(text);
-        peak = Math.max(peak, ++active);
-        await Promise.resolve();
-        active--;
-        return text.length * 100;
-      },
-      synthesize: async (text: string, _speaker: Speaker) => ({
+      synthesize: async (_text: string, _speaker: Speaker) => ({
         path: source, relativePath: 'mock.wav', sha256, sizeBytes: 22, durationMs: 6000, engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true,
-        speakerName: '四国めたん', styleName: 'ノーマル', synthesisText: text, kana: 'カナ',
+        voice: 'metan', speakerName: '四国めたん', sentences: [{startMs: 0, endMs: 6000, heard: 'a'}],
       }),
     };
     await writeFile(resolve(workspace, 'video-project.json'), JSON.stringify(project));
@@ -104,15 +88,11 @@ describe('subtitle cues', () => {
     const result = await resolveProject({projectPath: 'video-project.json', workspaceRoot: workspace, schemaPath, runtimeVersions: runtime, voiceProvider: provider, cacheRoot: resolve(workspace, 'cache')});
     if (result.dryRun) throw new Error('unexpected dry run');
     const cues = result.lock.scenes[0]!.subtitleCues!;
-    expect(peak).toBe(1);
     expect(cues.length).toBeGreaterThanOrEqual(2);
     expect(cues.map((cue) => cue.text).join('')).toBe(scene.text);
     expect(cues[0]!.startFrame).toBe(0);
     expect(cues.at(-1)!.endFrame).toBe(180);
     cues.slice(1).forEach((cue, index) => expect(cue.startFrame).toBe(cues[index]!.endFrame));
-    // The dictionary reading is what gets measured, not the displayed spelling.
-    expect(measured.some((text) => text.includes('ジェーソン'))).toBe(true);
-    expect(measured.every((text) => !text.includes('JSON'))).toBe(true);
     const srt = await readFile(result.captionsPath, 'utf8');
     expect(srt.match(/-->/gu)).toHaveLength(cues.length);
 
@@ -359,12 +339,13 @@ describe('rendered output checks', () => {
     const still = async (name: string, partHeight: number) => {
       const file = resolve(directory, `${name}.png`);
       // Cream board on a dark backdrop with one dark part centred on it.
-      await runProcess('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x1C2733:s=1920x1080', '-vf', `drawbox=60:52:1800:800:0xFBF7EE:fill,drawbox=400:${452 - partHeight / 2}:600:${partHeight}:0x1D2430:fill`, '-frames:v', '1', file], {timeoutMs: 30_000, category: 'render'});
+      const {left, top, width, height} = BOARD_FRAME.board;
+      await runProcess('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=0x1C2733:s=1920x1080', '-vf', `drawbox=${left}:${top}:${width}:${height}:0xFBF7EE:fill,drawbox=400:${top + (height - partHeight) / 2}:600:${partHeight}:0x1D2430:fill`, '-frames:v', '1', file], {timeoutMs: 30_000, category: 'render'});
       return file;
     };
     const project = {theme: {frame: {style: 'board'}}} as unknown as VideoProject;
     const scenes = ['fits', 'spills'].map((id) => ({id, visual: {type: 'board', title: id, rows: []}})) as unknown as Parameters<typeof measureLayout>[1];
-    const metrics = await measureLayout(project, scenes, [await still('fits', 640), await still('spills', 790)]);
+    const metrics = await measureLayout(project, scenes, [await still('fits', 640), await still('spills', BOARD_FRAME.board.height - 10)]);
     expect(boardOverflowWarnings(metrics).map((item) => item.sceneId)).toEqual(['spills']);
   });
 });

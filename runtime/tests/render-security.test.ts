@@ -8,7 +8,6 @@ import {
   assertCurrentProjectLock,
   canonicalLockHash,
   canonicalProjectDigest,
-  commitOutputDirectory,
   representativeStoryboardFrame,
 } from '../src/render/api.js';
 import type {LockedAsset, ProjectLock, VideoProject} from '../src/shared/video-types.js';
@@ -134,7 +133,7 @@ describe('render asset isolation', () => {
     await expect(stageRenderAssets(root, project())).rejects.toMatchObject({code: 'ASSET_MIME_UNKNOWN'});
   });
 
-  it('continues to stage resolver-generated VOICEVOX WAV assets', async () => {
+  it('continues to stage resolver-generated voice WAV assets', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-voice-stage-test-'));
     temporaryDirectories.push(root);
     const value = project();
@@ -148,12 +147,12 @@ describe('render asset isolation', () => {
     await writeFile(path.join(root, voicePath), wav);
     const voiceId = 'voice:scene';
     const voice: LockedAsset = {
-      id: voiceId, type: 'voice', sourcePath: `voicevox:${cacheKey}`, resolvedPath: voicePath,
+      id: voiceId, type: 'voice', sourcePath: `irodori:${cacheKey}`, resolvedPath: voicePath,
       sha256: createHash('sha256').update(wav).digest('hex'), mime: 'audio/wav', sizeBytes: wav.length, durationMs: 1000,
       voice: {
-        provider: 'voicevox', engineVersion: '0.25.1', speakerUuid: 'speaker', speakerName: 'Speaker',
-        styleId: 1, styleName: 'Normal', speedScale: 1, volumeScale: 1, pitchScale: 0, intonationScale: 1,
-        cacheKey, textSha256: 'd'.repeat(64),
+        provider: 'irodori', engineVersion: 'test', voice: 'metan', speakerName: 'Speaker',
+        style: '', seed: 0, speedScale: 1, volumeScale: 1,
+        cacheKey, textSha256: 'd'.repeat(64), synthesisText: 'a', heard: 'a',
       },
     };
     const scenes: ProjectLock['scenes'] = [{
@@ -210,21 +209,5 @@ describe('render asset isolation', () => {
     const visual = {type: 'board' as const, title: 't', rows: [[{kind: 'text' as const, text: 'a'}]] as [[{kind: 'text'; text: string}]]};
     expect(representativeStoryboardFrame({startFrame: 30, durationInFrames: 100, visual}, 180)).toBe(75);
     expect(representativeStoryboardFrame({startFrame: 30, durationInFrames: 20, visual}, 180)).toBe(49);
-  });
-
-  it('does not publish an output directory when cancellation wins before commit', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'json-video-cancel-commit-'));
-    temporaryDirectories.push(root);
-    const temporaryOutput = path.join(root, '.rendering');
-    const outputDirectory = path.join(root, 'published');
-    await mkdir(temporaryOutput);
-    await writeFile(path.join(temporaryOutput, 'video.mp4'), 'partial');
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(commitOutputDirectory(temporaryOutput, outputDirectory, controller.signal))
-      .rejects.toMatchObject({code: 'CANCELLED'});
-    await expect(import('node:fs/promises').then(({access}) => access(outputDirectory)))
-      .rejects.toMatchObject({code: 'ENOENT'});
   });
 });

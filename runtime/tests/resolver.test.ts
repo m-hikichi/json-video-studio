@@ -10,7 +10,7 @@ const pluginRoot = resolve(import.meta.dirname, '..', '..');
 const schemaPath = resolve(pluginRoot, 'schemas', 'video-project.schema.json');
 const roots: string[] = [];
 const runtime: ProjectLock['runtime'] = {
-  node: 'v24.0.0', remotion: '4.0.503', ffmpeg: 'ffmpeg-test', chrome: 'chrome-test', font: 'Noto-test', voicevox: 'test-engine',
+  node: 'v24.0.0', remotion: '4.0.503', ffmpeg: 'ffmpeg-test', chrome: 'chrome-test', font: 'Noto-test', irodori: 'test-engine',
 };
 
 const fixture = async (name: string): Promise<VideoProject> => JSON.parse(await readFile(resolve(pluginRoot, 'examples', name), 'utf8')) as VideoProject;
@@ -51,7 +51,7 @@ describe('timeline resolver', () => {
     expect(JSON.parse(await readFile(result.lockPath, 'utf8'))).toMatchObject({lockHash: result.lock.lockHash});
   });
 
-  it('records VOICEVOX parameters and aligns subtitle end to the audio frame boundary', async () => {
+  it('records voice parameters and aligns subtitle end to the audio frame boundary', async () => {
     const workspace = await root();
     const project = await fixture('dialogue.video-project.json');
     project.sections = [{...project.sections[0]!, scenes: [project.sections[0]!.scenes[0]!]}];
@@ -62,15 +62,13 @@ describe('timeline resolver', () => {
     await writeFile(source, Buffer.from('RIFF-mocked-voice-data'));
     const sha256 = await digestFile(source);
     const provider: VoiceProvider = {
-      version: async () => 'test-engine',
-      plan: async () => ({engineVersion: 'test-engine', cacheKey: 'c'.repeat(64), cacheHit: true, durationMs: 1001, speakerName: '四国めたん', styleName: 'ノーマル'}),
       synthesize: async (text: string, _speaker: Speaker) => {
         expect(text).toBe(spokenText);
         return {
         path: source, relativePath: 'mock.wav', sha256, sizeBytes: 22, durationMs: 1001,
         engineVersion: 'test-engine', cacheKey: 'c'.repeat(64), cacheHit: true,
-        speakerName: '四国めたん', styleName: 'ノーマル',
-        synthesisText: text, kana: 'ジェーソン',
+        voice: 'metan', speakerName: '四国めたん',
+        sentences: [{startMs: 0, endMs: 500, heard: 'a'}, {startMs: 800, endMs: 1001, heard: 'b'}],
       };},
     };
     await writeFile(resolve(workspace, 'video-project.json'), JSON.stringify(project));
@@ -81,16 +79,14 @@ describe('timeline resolver', () => {
     expect(result.lock.assets[0]).toMatchObject({
       id: 'voice:intro-title', sha256,
       voice: {
-        provider: 'voicevox', engineVersion: 'test-engine', speakerUuid: '7ffcb7ce-00ec-4bdc-82cd-45a8889e43ff',
-        speakerName: '四国めたん', styleId: 2, styleName: 'ノーマル', cacheKey: 'c'.repeat(64),
-        synthesisText: spokenText, kana: 'ジェーソン', textSha256: digestJson(spokenText),
+        provider: 'irodori', engineVersion: 'test-engine', voice: 'metan', speakerName: '四国めたん',
+        style: '', seed: 0, speedScale: 1, volumeScale: 1, cacheKey: 'c'.repeat(64),
+        synthesisText: spokenText, heard: 'a / b', textSha256: digestJson(spokenText),
       },
     });
     expect(await readFile(result.captionsPath, 'utf8')).toContain('00:00:00,000 --> 00:00:01,033');
     expect(await readFile(result.captionsPath, 'utf8')).toContain('JSON');
-    expect(result.lock.credits).toContain('VOICEVOX:四国めたん');
-    expect(result.lock.credits).not.toContain('VOICEVOX:利用者が編集した別名');
-    expect(await readFile(result.creditsPath, 'utf8')).toBe('VOICEVOX:四国めたん\n');
+    expect(await readFile(result.creditsPath, 'utf8')).toBe('Irodori-TTS（参照音声 VOICEVOX:四国めたん）\n');
   });
 
   it('replaces a truncated materialized voice left by an interrupted copy', async () => {
@@ -102,10 +98,9 @@ describe('timeline resolver', () => {
     const sha256 = await digestFile(source);
     const cacheKey = 'd'.repeat(64);
     const provider: VoiceProvider = {
-      version: async () => 'test-engine',
-      synthesize: async (text: string) => ({
+      synthesize: async () => ({
         path: source, relativePath: 'mock.wav', sha256, sizeBytes: 22, durationMs: 1001, engineVersion: 'test-engine', cacheKey, cacheHit: true,
-        speakerName: '四国めたん', styleName: 'ノーマル', synthesisText: text, kana: 'カナ',
+        voice: 'metan', speakerName: '四国めたん', sentences: [{startMs: 0, endMs: 1001, heard: 'a'}],
       }),
     };
     const materialized = resolve(workspace, `.json-video-work/${project.meta.id}/voice/${cacheKey}.wav`);
@@ -117,7 +112,7 @@ describe('timeline resolver', () => {
     expect(await digestFile(materialized)).toBe(sha256);
   });
 
-  it('measures a user-provided WAV with ffprobe and bypasses VOICEVOX', async () => {
+  it('measures a user-provided WAV with ffprobe and bypasses synthesis', async () => {
     const workspace = await root();
     const project = await fixture('dialogue.video-project.json');
     const scene = project.sections[0]!.scenes[0]!;
@@ -136,11 +131,10 @@ describe('timeline resolver', () => {
 
     let synthesisCalls = 0;
     const provider: VoiceProvider = {
-      version: async () => { throw new Error('user audio must not query VOICEVOX'); },
-      plan: async () => { throw new Error('user audio must not plan VOICEVOX synthesis'); },
+      plan: async () => { throw new Error('user audio must not plan synthesis'); },
       synthesize: async () => {
         synthesisCalls += 1;
-        throw new Error('user audio must not synthesize with VOICEVOX');
+        throw new Error('user audio must not be synthesized');
       },
     };
     const result = await resolveProject({
@@ -173,7 +167,7 @@ describe('timeline resolver', () => {
       }),
     ]);
     expect(result.lock.assets[0]!.voice).toBeUndefined();
-    expect(result.lock.runtime.voicevox).toBe('test-engine');
+    expect(result.lock.runtime.irodori).toBe('test-engine');
     expect(await readFile(result.captionsPath, 'utf8')).toContain('00:00:00,000 --> 00:00:01,033');
     expect(await readFile(result.creditsPath, 'utf8')).toBe('user-narration — テスト利用者\n');
     expect(JSON.parse(await readFile(result.lockPath, 'utf8'))).toMatchObject({
@@ -190,16 +184,15 @@ describe('timeline resolver', () => {
     project.sections[0]!.scenes[0]!.speechText = 'ジェーソンから動画へ';
     await writeFile(resolve(workspace, 'video-project.json'), JSON.stringify(project));
     const provider: VoiceProvider = {
-      version: async () => 'test-engine',
       plan: async (text) => {
         expect(text).toBe('ジェーソンから動画へ');
-        return {engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true, durationMs: 1200, speakerName: '四国めたん', styleName: 'ノーマル'};
+        return {engineVersion: 'test-engine', cacheKey: 'd'.repeat(64), cacheHit: true, durationMs: 1200, voice: 'metan', speakerName: '四国めたん'};
       },
       synthesize: async () => { throw new Error('dry-run must not synthesize'); },
     };
     const result = await resolveProject({projectPath: 'video-project.json', workspaceRoot: workspace, schemaPath, dryRun: true, voiceProvider: provider});
     expect(result).toMatchObject({dryRun: true, cacheHits: 1, estimatedDurationMs: 1500, estimatedFrames: 45, rightsWarnings: []});
-    expect(result.voicevoxCalls[0]).toMatchObject({cacheHit: true, cacheKey: 'd'.repeat(64), estimatedDurationMs: 1200});
+    expect(result.speechCalls[0]).toMatchObject({cacheHit: true, cacheKey: 'd'.repeat(64), estimatedDurationMs: 1200});
     await expect(readFile(resolve(workspace, '.json-video-work', project.meta.id, 'project.lock.json'))).rejects.toBeTruthy();
   });
 });

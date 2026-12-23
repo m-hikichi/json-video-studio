@@ -29,11 +29,8 @@
       "id": "narrator",
       "displayName": "四国めたん",
       "voice": {
-        "provider": "voicevox",
-        "speakerUuid": "7ffcb7ce-00ec-4bdc-82cd-45a8889e43ff",
-        "styleId": 2,
-        "speedScale": 1.05,
-        "volumeScale": 1
+        "provider": "irodori",
+        "voice": "metan"
       }
     }
   ],

@@ -6,7 +6,6 @@ export type ErrorCategory =
   | 'dependency'
   | 'render'
   | 'policy'
-  | 'cancelled'
   | 'internal';
 
 const CATEGORY_EXIT_CODE: Record<ErrorCategory, number> = {
@@ -14,7 +13,6 @@ const CATEGORY_EXIT_CODE: Record<ErrorCategory, number> = {
   dependency: EXIT_CODES.dependencyOrProvider,
   render: EXIT_CODES.render,
   policy: EXIT_CODES.policyOrSecurity,
-  cancelled: EXIT_CODES.cancelled,
   internal: EXIT_CODES.render,
 };
 
@@ -72,15 +70,4 @@ export function asAppError(error: unknown, fallbackCode = 'INTERNAL_ERROR'): App
     return new AppError(fallbackCode, error.message, {cause: error});
   }
   return new AppError(fallbackCode, String(error));
-}
-
-export function abortError(): AppError {
-  return new AppError('CANCELLED', 'Operation cancelled.', {
-    category: 'cancelled',
-    retryable: true,
-  });
-}
-
-export function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw abortError();
 }

@@ -4,5 +4,4 @@ export const EXIT_CODES = {
   dependencyOrProvider: 3,
   render: 4,
   policyOrSecurity: 5,
-  cancelled: 130,
 } as const;
